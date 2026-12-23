@@ -88,7 +88,8 @@ def test_a_failing_phrase_does_not_lose_the_others(bing):
 
     articles = rss.fetch_rss_articles()
 
-    assert calls == PHRASES
+    # The failing phrase is retried before the next one is asked for.
+    assert calls == [PHRASES[0]] * 3 + PHRASES[1:]
     assert [a.url for a in articles] == ["https://example.com/a", "https://example.com/b"]
 
 

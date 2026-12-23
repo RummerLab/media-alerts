@@ -19,6 +19,7 @@ from .sources import (
     fetch_newsapi_articles,
     fetch_rss_articles,
 )
+from .sources._retry import start_run, stop_retrying
 from .state import (
     ensure_state_writable,
     load_seen,
@@ -70,6 +71,7 @@ def _fetch_all() -> list[Article]:
 
 
 def collect_articles() -> list[Article]:
+    start_run()
     items = _fetch_all()
     cutoff = datetime.now(UTC) - timedelta(days=LOOKBACK_DAYS)
     kept: list[Article] = []
@@ -145,6 +147,8 @@ def run_schedule() -> int:
     def stop(signum, frame) -> None:
         nonlocal stopping
         stopping = True
+        # A retry wait must not outlast the container's stop grace period.
+        stop_retrying()
         # Exit at once only when idle, so an email being sent is never cut off.
         if sleeping:
             raise SystemExit(0)

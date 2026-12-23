@@ -12,6 +12,7 @@ import requests
 from ..config import RSS_FEEDS, USER_AGENT
 from ..models import Article
 from ..normalize import canonicalize_url
+from ._retry import get
 from ._text import plain_text
 
 logger = logging.getLogger(__name__)
@@ -103,7 +104,8 @@ def _to_article(entry: object, feed: str, trusted: bool) -> Article | None:
 
 def fetch_feed(name: str, url: str, trusted: bool = False) -> list[Article]:
     try:
-        response = requests.get(
+        response = get(
+            name,
             url,
             headers={
                 "User-Agent": USER_AGENT,
@@ -111,7 +113,6 @@ def fetch_feed(name: str, url: str, trusted: bool = False) -> list[Article]:
             },
             timeout=30,
         )
-        response.raise_for_status()
     except requests.RequestException as exc:
         logger.warning("RSS fetch failed for %s: %s", name, exc)
         return []
