@@ -142,6 +142,21 @@ def test_the_conversation_leads_whatever_the_order():
         assert outlets(entry) == ["Cosmos", "ABC News"]
 
 
+def test_a_lookalike_domain_does_not_lead():
+    title = "Baby sharks struggle in warming reef waters"
+    real = art(title, "ABC News", "https://abc.net.au/a", published="2026-01-01T00:00:00+00:00")
+    fake = art(
+        title,
+        "Copycat",
+        "https://nottheconversation.com/a",
+        published="2026-01-02T00:00:00+00:00",
+    )
+
+    [entry] = group([fake, real])
+
+    assert entry.url == "https://abc.net.au/a"
+
+
 def test_otherwise_the_earliest_leads_and_undated_come_last():
     items = [
         art(LONG, "Undated"),

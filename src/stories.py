@@ -113,7 +113,8 @@ def _entry(group: list[Article]) -> Article:
 
 def _preference(article: Article) -> tuple:
     """Order by: The Conversation original, earliest, direct link, then name."""
-    original = host_of(article.url).endswith("theconversation.com") or (
+    # The dot matters: a bare suffix would also match nottheconversation.com.
+    original = f".{host_of(article.url)}".endswith(".theconversation.com") or (
         _squash(article.source) == "theconversation"
     )
     try:
