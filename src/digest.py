@@ -16,7 +16,13 @@ from .sources import (
     fetch_newsapi_articles,
     fetch_rss_articles,
 )
-from .state import load_seen, mark_seen, save_seen, unseen_articles
+from .state import (
+    ensure_state_writable,
+    load_seen,
+    mark_seen,
+    save_seen,
+    unseen_articles,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -60,13 +66,14 @@ def collect_articles() -> list[Article]:
 
 def run_once() -> int:
     articles = collect_articles()
-    seen = load_seen()
+    seen = load_seen(set_aside_corrupt=True)
     fresh = unseen_articles(articles, seen)
     logger.info("Fetched %s relevant items, %s new", len(articles), len(fresh))
     if not fresh:
         save_seen(mark_seen(articles, seen))
         logger.info("No new items; email not sent")
         return 0
+    ensure_state_writable()
     send_digest(fresh)
     save_seen(mark_seen(articles, seen))
     return len(fresh)
