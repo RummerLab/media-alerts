@@ -9,6 +9,10 @@ on:
       ref:
         type: string
         default: ''
+      skip_images:
+        description: For callers that build the images themselves
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -22,7 +26,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'
-      - run: pip install uv==0.14.0
+      - name: Install the uv version the Dockerfile uses
+        run: |
+          version=$(grep -oE '^(FROM |COPY --from=)ghcr\.io/astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+' Dockerfile) ||
+            { echo '::error::No uv version found in the Dockerfile.'; exit 1; }
+          pip install "uv==${version##*:}"
       - run: uv pip sync --system --require-hashes --exclude-newer 3d  requirements-dev.lock
       - run: ruff check .
       - run: ruff format --check .
@@ -31,6 +39,7 @@ jobs:
 
 
   images:
+    if: ${{ !inputs.skip_images }}
     uses: ./.github/workflows/images.yml
     with:
       ref: ${{ inputs.ref }}
