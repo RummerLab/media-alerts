@@ -65,6 +65,19 @@ The container runs as a non-root user (`APP_UID`/`APP_GID`, default `1000:1000`)
 sudo chown -R "${APP_UID:-1000}:${APP_GID:-1000}" data
 ```
 
+## Mention history
+
+Each item that is emailed, plus any other outlet's copy of the same headline found in that run, is recorded in `data/mentions.jsonl` (title, outlet, URL, published date, feed and first-seen date; no article text). History starts from the upgrade that added it: items emailed earlier are not in it.
+
+```bash
+docker compose run --rm digest python -m src --export csv
+docker compose run --rm -T digest python -m src --export csv > mentions.csv
+docker compose run --rm digest python -m src --export json --since 2026-01-01 --until 2026-12-31
+docker compose run --rm digest python -m src --summary month   # or year; mentions per outlet
+```
+
+Use `-T` when redirecting to a file, so log messages stay out of it. `--since` and `--until` go by the publication date, or the first-seen date if a feed gave none. CSV values that a spreadsheet could read as a formula get a leading `'`.
+
 ## Local tests
 
 Create a virtual environment (Python 3.15 is required):
