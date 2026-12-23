@@ -11,3 +11,5 @@ class Article:
     feed: str = ""
     trusted: bool = False
     extra_urls: list[str] = field(default_factory=list)
+    # Outlet homepage, only for own-site exclusion: every story from the outlet shares it.
+    source_url: str = ""

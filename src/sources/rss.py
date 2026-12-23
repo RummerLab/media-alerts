@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
+from calendar import timegm
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from time import mktime
+from html.parser import HTMLParser
 
 import feedparser
 import requests
@@ -14,13 +15,40 @@ from ..normalize import canonicalize_url
 
 logger = logging.getLogger(__name__)
 
+# Tags that do not separate words; any other tag becomes a space.
+_INLINE_TAGS = {"a", "abbr", "b", "cite", "code", "em", "i", "span", "strong", "sub", "sup", "u"}
+
+
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag not in _INLINE_TAGS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in _INLINE_TAGS:
+            self.parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+
+def _plain_text(markup: str) -> str:
+    parser = _TextExtractor()
+    parser.feed(markup)
+    parser.close()
+    return " ".join("".join(parser.parts).split())
+
 
 def _entry_datetime(entry: object) -> datetime | None:
     for attr in ("published_parsed", "updated_parsed"):
         parsed = getattr(entry, attr, None)
         if parsed:
             try:
-                return datetime.fromtimestamp(mktime(parsed), tz=UTC)
+                return datetime.fromtimestamp(timegm(parsed), tz=UTC)
             except (OverflowError, OSError, TypeError, ValueError):
                 pass
     for attr in ("published", "updated"):
@@ -37,48 +65,66 @@ def _entry_datetime(entry: object) -> datetime | None:
     return None
 
 
-def _snippet(entry: object) -> str:
+def _snippet(entry: object, title: str, source: str) -> str:
     summary = getattr(entry, "summary", "") or getattr(entry, "description", "") or ""
-    return " ".join(str(summary).split())[:400]
+    text = _plain_text(str(summary))
+    # Google News summaries are only the headline and outlet again.
+    headline = _plain_text(title)
+    if text in (headline, f"{headline} {source}", f"{headline} - {source}"):
+        return ""
+    return text[:400]
 
 
-def _source_name(entry: object, fallback: str) -> str:
+def _outlet_name(entry: object) -> str:
     source = getattr(entry, "source", None)
-    if source is not None:
-        title = getattr(source, "title", "") or ""
-        if title:
-            return str(title)
-    title = str(getattr(entry, "title", "") or "")
-    if " - " in title:
-        return title.rsplit(" - ", 1)[-1].strip() or fallback
-    return fallback
+    title = getattr(source, "title", "") if source is not None else ""
+    # Bing puts the outlet in <News:Source> instead of <source>.
+    return str(title or getattr(entry, "news_source", "") or "")
 
 
-def _clean_title(title: str, source: str) -> str:
-    suffix = f" - {source}"
-    if title.endswith(suffix):
+def _clean_title(title: str, outlet: str) -> str:
+    suffix = f" - {outlet}"
+    if outlet and title.endswith(suffix):
         return title[: -len(suffix)].strip()
     return title.strip()
 
 
-def _source_url(entry: object) -> str:
+def _outlet_url(entry: object) -> str:
     source = getattr(entry, "source", None)
-    if source is None:
-        return ""
-    href = getattr(source, "href", "") or ""
-    if not href and hasattr(source, "get"):
-        href = source.get("href") or source.get("url") or ""
-    return canonicalize_url(str(href or ""))
+    return str(getattr(source, "href", "") or "").strip()
 
 
-def _primary_url(entry: object) -> tuple[str, list[str]]:
-    rss_link = canonicalize_url(str(getattr(entry, "link", "") or ""))
-    outlet_url = _source_url(entry)
-    extra: list[str] = []
-    if outlet_url and rss_link and outlet_url != rss_link:
-        extra.append(rss_link)
-        return outlet_url, extra
-    return rss_link or outlet_url, extra
+def _alternate_urls(entry: object, primary: str) -> list[str]:
+    urls: list[str] = []
+    for link in getattr(entry, "links", []) or []:
+        # Enclosures and related links can be shared by unrelated stories.
+        if link.get("rel") != "alternate":
+            continue
+        href = canonicalize_url(str(link.get("href", "") or ""))
+        if href and href != primary and href not in urls:
+            urls.append(href)
+    return urls
+
+
+def _to_article(entry: object, feed: str, trusted: bool) -> Article | None:
+    link = canonicalize_url(str(getattr(entry, "link", "") or ""))
+    if not link:
+        return None
+    outlet = _outlet_name(entry)
+    source = outlet or feed
+    title = _clean_title(str(getattr(entry, "title", "") or "Untitled"), outlet)
+    published = _entry_datetime(entry)
+    return Article(
+        title=title,
+        url=link,
+        source=source,
+        snippet=_snippet(entry, title, source),
+        published=published.isoformat() if published else "",
+        feed=feed,
+        trusted=trusted,
+        extra_urls=_alternate_urls(entry, link),
+        source_url=_outlet_url(entry),
+    )
 
 
 def fetch_feed(name: str, url: str, trusted: bool = False) -> list[Article]:
@@ -97,32 +143,17 @@ def fetch_feed(name: str, url: str, trusted: bool = False) -> list[Article]:
         return []
 
     parsed = feedparser.parse(response.content)
+    if not parsed.get("version"):
+        logger.warning("RSS response for %s is not a recognised feed", name)
     articles: list[Article] = []
     for entry in parsed.entries:
-        link, extra = _primary_url(entry)
-        if not link:
+        try:
+            article = _to_article(entry, name, trusted)
+        except Exception:
+            logger.warning("Skipping bad entry in %s", name, exc_info=True)
             continue
-        source = _source_name(entry, name)
-        title = _clean_title(str(getattr(entry, "title", "") or "Untitled"), source)
-        published = _entry_datetime(entry)
-        for link_obj in getattr(entry, "links", []) or []:
-            href = ""
-            if hasattr(link_obj, "get"):
-                href = canonicalize_url(str(link_obj.get("href", "") or ""))
-            if href and href != link and href not in extra:
-                extra.append(href)
-        articles.append(
-            Article(
-                title=title,
-                url=link,
-                source=source,
-                snippet=_snippet(entry),
-                published=published.isoformat() if published else "",
-                feed=name,
-                trusted=trusted,
-                extra_urls=extra,
-            )
-        )
+        if article:
+            articles.append(article)
     logger.info("%s: %s entries", name, len(articles))
     return articles
 

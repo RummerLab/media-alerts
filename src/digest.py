@@ -47,7 +47,7 @@ def collect_articles() -> list[Article]:
     cutoff = datetime.now(UTC) - timedelta(days=LOOKBACK_DAYS)
     kept: list[Article] = []
     for article in items:
-        if is_own_site(article.url):
+        if is_own_site(article.url) or is_own_site(article.source_url):
             continue
         if not is_relevant(article):
             continue
