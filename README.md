@@ -93,6 +93,19 @@ ruff check . --fix && ruff format .
 pytest
 ```
 
+## Protecting the main branch
+
+`.github/rulesets/main.json` is a ruleset for the default branch: changes go through a pull request (no approval needed), the `test`, `images / Build and smoke (amd64)` and `images / Build and smoke (arm64)` checks must pass, and the branch cannot be deleted or force-pushed. It is imported **disabled**, because the nightly job pushes straight to `main` with `GITHUB_TOKEN` and the ruleset would reject that push and its release tag.
+
+To turn it on, as a repository admin:
+
+1. Let the nightly job bypass the rule with a deploy key. Create an SSH key pair, add the public key under **Settings → Deploy keys** with write access, and save the private key as an Actions secret.
+2. In `.github/workflows/nightly-minor-deps-release.yml`, give the `commit` job's checkout step that secret as `ssh-key`. A tag pushed with a deploy key starts `docker-release.yml` by itself, so also make the "Choose what to release" step output an empty `ref` after pushing a new tag, or the release runs twice. Merge this before the next step.
+3. Under **Settings → Rules → Rulesets**, choose **New ruleset → Import a ruleset** and select `.github/rulesets/main.json`.
+4. Add **Deploy keys** to the ruleset's bypass list, set enforcement to **Active**, then check that the next nightly run with changes can still push (a run with no changes pushes nothing).
+
+Every deploy key with write access gets the same bypass, so keep no others. A push made with a deploy key starts the CI workflow on `main`, which a `GITHUB_TOKEN` push does not. Renaming a CI job changes its check name, so update the ruleset at the same time, or pull requests will wait for a check that never reports.
+
 ## Container releases and nightly dependency updates
 
 Production Compose pulls GHCR images with native ARM64 (Odroid) and AMD64 support. To deploy or upgrade, run from the existing deployment directory:
