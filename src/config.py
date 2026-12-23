@@ -26,16 +26,24 @@ RSS_FEEDS: list[dict[str, str | bool]] = [
     },
 ]
 
+# Matched against normalised text (no dots). Single words match anywhere, so
+# handles and URLs count; multi-word names must match on word boundaries.
 RELEVANCE_PHRASES = (
     "jodie rummer",
-    "jodie l. rummer",
+    "jodie l rummer",
     "dr rummer",
+    "prof rummer",
     "professor rummer",
     "rummerlab",
     "rummer lab",
     "physioshark",
     "athletes of the reef",
     "physiologyfish",
+)
+
+# These search the full article text, which we never see, so trust their matches.
+FULL_TEXT_SEARCH_FEEDS = frozenset(
+    {"Google News AU", "Google News US", "Google News UK", "GDELT", "Guardian API"}
 )
 
 EXCLUDED_HOST_SUFFIXES = (
