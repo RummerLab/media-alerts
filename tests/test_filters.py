@@ -5,6 +5,7 @@ import pytest
 from src.config import FULL_TEXT_SEARCH_FEEDS, RSS_FEEDS
 from src.filters import is_own_site, is_relevant
 from src.models import Article
+from src.normalize import host_of
 from src.sources import fetch_gdelt_articles, fetch_guardian_articles
 
 
@@ -120,7 +121,7 @@ def test_own_site_lookalike_hosts(url, own):
 
 
 def test_full_text_rss_feed_names_match_configured_feeds():
-    google = {feed["name"] for feed in RSS_FEEDS if "news.google.com" in str(feed["url"])}
+    google = {feed["name"] for feed in RSS_FEEDS if host_of(str(feed["url"])) == "news.google.com"}
     assert google == {name for name in FULL_TEXT_SEARCH_FEEDS if name.startswith("Google News")}
 
 
