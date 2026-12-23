@@ -4,8 +4,9 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 import requests
 
-from src import config
+from src import config, digest
 from src.sources import rss
+from src.state import unseen_articles
 
 PHRASES = ['"Jodie Rummer"', "RummerLab", '"Rummer Lab"', "Physioshark", '"Athletes of the Reef"']
 
@@ -61,7 +62,7 @@ def test_one_spaced_request_per_phrase(bing):
     assert sleeps == [rss.BING_REQUEST_DELAY_SECONDS] * (len(PHRASES) - 1)
 
 
-def test_duplicates_across_phrases_are_combined_with_one_total(bing, caplog):
+def test_total_counts_a_story_found_by_two_phrases_once(bing, caplog):
     _, _, results, _ = bing
     results['"Jodie Rummer"'] = ["https://example.com/a", "https://example.com/b"]
     results["Physioshark"] = ["https://example.com/a?utm_source=x", "https://example.com/c"]
@@ -69,11 +70,11 @@ def test_duplicates_across_phrases_are_combined_with_one_total(bing, caplog):
     with caplog.at_level(logging.INFO):
         articles = rss.fetch_rss_articles()
 
-    assert [a.url for a in articles] == [
+    assert {a.url for a in articles} == {
         "https://example.com/a",
         "https://example.com/b",
         "https://example.com/c",
-    ]
+    }
     assert {a.feed for a in articles} == {"Bing News"}
     totals = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Bing News:")]
     assert totals == ["Bing News: 3 entries"]
@@ -89,3 +90,27 @@ def test_a_failing_phrase_does_not_lose_the_others(bing):
 
     assert calls == PHRASES
     assert [a.url for a in articles] == ["https://example.com/a", "https://example.com/b"]
+
+
+def test_story_is_kept_once_when_only_a_later_copy_looks_relevant(monkeypatch):
+    def item(snippet):
+        return (
+            "<rss version='2.0'><channel><title>t</title><item><title>Reef story</title>"
+            f"<link>https://example.com/a</link><description>{snippet}</description>"
+            "</item></channel></rss>"
+        ).encode()
+
+    def get(url, **kwargs):
+        if urlparse(url).hostname != "www.bing.com":
+            return _Response(_feed())
+        [phrase] = parse_qs(urlparse(url).query)["q"]
+        relevant = phrase in ("RummerLab", "Physioshark")
+        return _Response(item("Work by Physioshark" if relevant else "Coral news"))
+
+    monkeypatch.setattr(rss.requests, "get", get)
+    monkeypatch.setattr(rss.time, "sleep", lambda _: None)
+    monkeypatch.setattr(digest, "_fetch_all", rss.fetch_rss_articles)
+
+    fresh = unseen_articles(digest.collect_articles(), set())
+
+    assert [(a.url, a.snippet) for a in fresh] == [("https://example.com/a", "Work by Physioshark")]

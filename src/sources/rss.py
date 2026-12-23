@@ -176,12 +176,11 @@ def fetch_rss_articles() -> list[Article]:
             if bing_requested:
                 time.sleep(BING_REQUEST_DELAY_SECONDS)
             bing_requested = True
-        for article in fetch_feed(name, str(feed["url"]), bool(feed.get("trusted", False))):
-            if is_bing:
-                # The phrases overlap, so one story can come back several times.
-                if article.url in bing_urls:
-                    continue
-                bing_urls.add(article.url)
-            items.append(article)
+        articles = fetch_feed(name, str(feed["url"]), bool(feed.get("trusted", False)))
+        if is_bing:
+            bing_urls.update(article.url for article in articles)
+        # A story found by several phrases stays in every time: only one copy's
+        # snippet may pass the relevance filter, and duplicates are dropped after it.
+        items.extend(articles)
     logger.info("Bing News: %s entries", len(bing_urls))
     return items
