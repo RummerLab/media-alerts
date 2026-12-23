@@ -12,7 +12,7 @@ def load_seen() -> set[str]:
         return set()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return set()
     if isinstance(payload, list):
         return {str(item) for item in payload}

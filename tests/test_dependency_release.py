@@ -93,7 +93,7 @@ def test_updater_enforces_age_and_production_only_release(tmp_path, monkeypatch)
     from scripts import dependency_release
 
     (tmp_path / ".github").mkdir()
-    (tmp_path / ".github/dependency-policy.json").write_text(json.dumps({"python": "3.12"}))
+    (tmp_path / ".github/dependency-policy.json").write_text(json.dumps({"python": "3.15"}))
     (tmp_path / "requirements.lock").write_text("requests==2.34.2\n")
     (tmp_path / "requirements-dev.lock").write_text("requests==2.34.2\nruff==0.17.3\n")
     result = tmp_path / "outputs"
@@ -120,7 +120,7 @@ def test_runtime_transitive_update_releases(tmp_path, monkeypatch):
     from scripts import dependency_release
 
     (tmp_path / ".github").mkdir()
-    (tmp_path / ".github/dependency-policy.json").write_text(json.dumps({"python": "3.12"}))
+    (tmp_path / ".github/dependency-policy.json").write_text(json.dumps({"python": "3.15"}))
     old = "requests==2.34.2\nurllib3==2.8.0\n"
     (tmp_path / "requirements.lock").write_text(old)
     (tmp_path / "requirements-dev.lock").write_text(old)

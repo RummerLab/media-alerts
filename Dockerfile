@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 
-FROM python:3.15.2-alpine3.24 AS build
+FROM python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS build
 
 WORKDIR /src
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
 
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
@@ -12,7 +12,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN --mount=type=bind,source=requirements.lock,target=requirements.lock \
     uv pip install --python /opt/venv/bin/python --require-hashes --exclude-newer 3d -r requirements.lock
 
-FROM python:3.15.2-alpine3.24 AS runtime
+FROM python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS runtime
 
 WORKDIR /app
 
