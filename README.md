@@ -67,7 +67,7 @@ sudo chown -R "${APP_UID:-1000}:${APP_GID:-1000}" data
 
 ## Local tests
 
-Create a virtual environment:
+Create a virtual environment (Python 3.15 is required):
 
 ```bash
 python -m venv .venv
@@ -114,4 +114,22 @@ Nightly updates run at 00:37 Australia/Brisbane. Python direct constraints live 
 
 Only a changed **production** Python graph creates a patch version, tag, GitHub release, and image. This includes transitive and platform-specific runtime changes. Developer tooling and hash-only lock changes are committed after checks but do not release. With no changes, the run commits nothing. Tests, lint, and a local production image smoke test run in a read-only job before a separate job, which runs no updated packages, verifies the files and commits them; the release then checks both architectures. When a run creates no new version and the newest stable tag on `main` has no published GitHub release, it retries that release, so to withdraw a release for good, delete its tag as well. The bot refuses to rebase if `main` changed during validation, and pushes the tested commit/tag atomically. Branch rules must allow this bot to push dependency commits to `main`; failures remain visible in Actions rather than bypassing protections.
 
-To refresh manually, install `uv==0.14.0`, then run `python scripts/dependency_release.py update`. Do not edit generated lockfiles by hand. Nightly uses existing stable tags when choosing the next patch version, even if project metadata previously lagged behind a release.
+Do not edit generated lockfiles by hand. Nightly uses existing stable tags when choosing the next patch version, even if project metadata previously lagged behind a release.
+
+### Re-locking by hand
+
+Dependabot changes `requirements*.txt` but not the lockfiles, so a major update fails CI's lock check until someone re-locks it. Check out the pull request branch (`gh pr checkout <number>`), activate the Python 3.15 `.venv`, then run:
+
+```bash
+version=$(grep -oE '^FROM ghcr\.io/astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+' Dockerfile)
+pip install "uv==${version##*:}"
+python scripts/dependency_release.py update
+pip install -r requirements-dev.lock
+python scripts/dependency_release.py check
+pytest
+git diff requirements.lock requirements-dev.lock
+```
+
+Check that the diff shows the new major version. If Dependabot only raised the upper bound (say `<3` to `<4`), the lock stays on the old major: raise the lower bound in the `.txt` to the new one and run `update` again. The same command also refreshes other packages within their current majors. Then commit the changed files and push to the pull request branch. Dependabot stops rebasing a branch that has other people's commits, and it is not auto-merged.
+
+uv ignores anything uploaded in the last **three days**. If the new version is younger than that, `update` fails to resolve: wait until it is old enough rather than bypassing the age limit.

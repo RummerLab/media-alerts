@@ -121,5 +121,5 @@ When reviewing or merging **major-version** Dependabot or package updates:
 1. **Read the upstream migration guide / changelog** before merging. Do not rely solely on a passing container build (`docker build` only verifies `install`, not runtime execution paths).
 2. **Keep the lockfiles in step:**
    - For Python lockfile repos (`uv pip compile`), always recompile `requirements.lock` and `requirements-dev.lock` when `requirements.txt` ranges change so `uv pip sync` and nightly constrained upgrades stay consistent.
-3. **Regenerate lockfiles with the uv version pinned in `.github/workflows/ci.yml`** when rebasing or combining multiple dependency PRs.
+3. **Regenerate lockfiles with the uv version on the `ghcr.io/astral-sh/uv` line in the `Dockerfile`** when rebasing or combining multiple dependency PRs (steps in the README).
 4. **Run a runtime smoke test** (lint, unit tests, module import check, and the container smoke test `python scripts/smoke_container.py --image <image>`) before promoting to `main` and publishing a release.

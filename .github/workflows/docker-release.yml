@@ -55,8 +55,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.tag.outputs.sha }}
+      # The images job below builds and smoke tests them before pushing.
+      skip_images: true
+  # checks contains a skipped job, which can skip later jobs that rely on
+  # the default success() condition, so the next two require success by name.
   images:
     needs: [tag, checks]
+    if: ${{ !cancelled() && needs.tag.result == 'success' && needs.checks.result == 'success' }}
     uses: ./.github/workflows/images.yml
     with:
       ref: ${{ needs.tag.outputs.sha }}
@@ -67,6 +72,7 @@ jobs:
       packages: write
   publish:
     needs: [tag, images]
+    if: ${{ !cancelled() && needs.tag.result == 'success' && needs.images.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -76,6 +82,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.tag.outputs.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
