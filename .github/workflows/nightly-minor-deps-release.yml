@@ -20,6 +20,7 @@ jobs:
     outputs:
       base_sha: ${{ steps.base.outputs.sha }}
       changed: ${{ steps.changes.outputs.changed }}
+      release: ${{ steps.decide.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,30 +42,35 @@ jobs:
       - name: Refresh aged in-major dependencies
         id: changes
         run: python scripts/dependency_release.py update
+      # Also true when merged code or the base image has not been released yet.
+      - name: Decide whether the image needs a release
+        id: decide
+        run: python scripts/dependency_release.py decide
       - name: Install locked validation dependencies
-        if: steps.changes.outputs.changed == 'true'
+        if: steps.changes.outputs.changed == 'true' || steps.decide.outputs.release == 'true'
         run: |
           uv venv --python 3.15 .venv
           uv pip sync --python .venv/bin/python --require-hashes --exclude-newer 3d  requirements-dev.lock
-      - name: Validate changed dependencies
-        if: steps.changes.outputs.changed == 'true'
+      - name: Validate what will be committed or released
+        if: steps.changes.outputs.changed == 'true' || steps.decide.outputs.release == 'true'
         run: |
           .venv/bin/ruff check .
           .venv/bin/ruff format --check .
           .venv/bin/python -m pytest tests/
+          .venv/bin/python scripts/dependency_release.py check
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.changes.outputs.release == 'true'
-      - name: Verify updated production image before committing
-        if: steps.changes.outputs.release == 'true'
+        if: steps.decide.outputs.release == 'true'
+      - name: Verify the production image before releasing
+        if: steps.decide.outputs.release == 'true'
         run: |
           docker buildx build --load -t production:smoke .
           python scripts/smoke_container.py --image production:smoke
-      - name: Bump patch only for production changes
-        if: steps.changes.outputs.release == 'true'
+      - name: Bump patch only for image changes
+        if: steps.decide.outputs.release == 'true'
         run: python scripts/dependency_release.py bump
       - name: Hand tested files to the commit job
-        if: steps.changes.outputs.changed == 'true'
+        if: steps.changes.outputs.changed == 'true' || steps.decide.outputs.release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-dependencies
@@ -96,13 +102,13 @@ jobs:
         with:
           python-version: '3.15'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.update.outputs.changed == 'true'
+        if: needs.update.outputs.changed == 'true' || needs.update.outputs.release == 'true'
         with:
           name: nightly-dependencies
           path: ${{ runner.temp }}/nightly-dependencies
-      - name: Verify, commit and atomically push tested dependencies
+      - name: Verify, commit and atomically push tested changes
         id: commit
-        if: needs.update.outputs.changed == 'true'
+        if: needs.update.outputs.changed == 'true' || needs.update.outputs.release == 'true'
         env:
           BASE_SHA: ${{ needs.update.outputs.base_sha }}
           INCOMING: ${{ runner.temp }}/nightly-dependencies
@@ -128,14 +134,9 @@ jobs:
           fi
 
           # Decide again here rather than trusting the job that ran new packages.
-          release=$(python3 -B -c '
-          import sys
-          from pathlib import Path
-          sys.path.insert(0, "scripts")
-          from dependency_release import lock_graph
-          old, new = (lock_graph(Path(name).read_text()) for name in sys.argv[1:])
-          print("true" if old != new else "false")
-          ' requirements.lock "$INCOMING/requirements.lock")
+          release=$(python3 -B scripts/dependency_release.py decide \
+            --lock "$INCOMING/requirements.lock" | sed -n 's/^release=//p')
+          [[ "$release" =~ ^(true|false)$ ]] || refuse 'No release decision.'
 
           cp "$INCOMING/requirements.lock" "$INCOMING/requirements-dev.lock" .
           if [ "$release" = true ]; then
@@ -155,7 +156,7 @@ jobs:
           git add requirements.lock requirements-dev.lock
           if [ "$release" = true ]; then
             git add pyproject.toml
-            git commit -m "chore(deps): nightly in-major production update (v$version)"
+            git commit -m "chore(release): nightly v$version"
             git tag "v$version"
             git push --atomic origin HEAD:main "refs/tags/v$version"
             echo "tag=v$version" >> "$GITHUB_OUTPUT"

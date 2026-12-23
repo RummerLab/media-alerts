@@ -1,4 +1,4 @@
-"""Resolve aged dependencies and release only when the production graph changes."""
+"""Resolve aged dependencies and release only when the production image changes."""
 
 import argparse
 import json
@@ -23,6 +23,9 @@ COMPARE = {
     ">": operator.gt,
     "<": operator.lt,
 }
+# What the Dockerfile puts in the image apart from requirements.lock, plus the file
+# that filters it. The lock is compared by graph, so new hashes alone don't count.
+IMAGE_PATHS = ("src", "Dockerfile", ".dockerignore")
 
 
 def normalise(name: str) -> str:
@@ -97,6 +100,27 @@ def upgrade_constraints(content: str, direct=()) -> str:
         suffix = f" ; {marker}" if marker else ""
         lines.append(f"{name}{bounds}{suffix}")
     return "\n".join(lines) + "\n"
+
+
+def newest_tag(root: Path) -> str | None:
+    """Return the highest stable version tag that is part of the checked-out branch."""
+    tags = run("git", "tag", "--merged", "HEAD", "--list", "v*", cwd=root, capture=True)
+    return max(
+        (tag for tag in tags.splitlines() if VERSION.fullmatch(tag)),
+        key=lambda tag: tuple(map(int, VERSION.fullmatch(tag).groups())),
+        default=None,
+    )
+
+
+def release_needed(root: Path, lock: Path) -> bool:
+    """Say whether an image built from main with this lock differs from the last tag."""
+    tag = newest_tag(root)
+    if tag is None:
+        return True
+    if run("git", "diff", "--name-only", tag, "HEAD", "--", *IMAGE_PATHS, cwd=root, capture=True):
+        return True
+    released = run("git", "show", f"{tag}:requirements.lock", cwd=root, capture=True)
+    return lock_graph(released) != lock_graph(lock.read_text())
 
 
 def next_version(project_version: str, tags: list[str]) -> str:
@@ -206,10 +230,7 @@ def update(root: Path) -> None:
             run(*command, cwd=root)
 
     changed = any((root / name).read_text() != content for name, content in before.items())
-    release = lock_graph(before["requirements.lock"]) != lock_graph(
-        (root / "requirements.lock").read_text()
-    )
-    output(changed=changed, release=release)
+    output(changed=changed)
 
 
 def check(root: Path) -> None:
@@ -254,16 +275,19 @@ def bump(root: Path) -> None:
 
 
 def main() -> None:
-    """Run from the repository root: update, check, or bump after validation."""
+    """Run from the repository root: update, check, decide, or bump after validation."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("update", "check", "bump", "latest"))
+    parser.add_argument("command", choices=("update", "check", "decide", "bump", "latest"))
     parser.add_argument("--tag", help="Stable release tag to consider for latest")
+    parser.add_argument("--lock", type=Path, help="Production lock that decide would ship")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     if args.command == "latest":
         if args.tag is None:
             parser.error("latest requires --tag")
         latest(root, args.tag)
+    elif args.command == "decide":
+        output(release=release_needed(root, args.lock or root / "requirements.lock"))
     else:
         {"update": update, "check": check, "bump": bump}[args.command](root)
 
