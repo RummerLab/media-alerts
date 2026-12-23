@@ -22,16 +22,22 @@ permissions:
 jobs:
   bugbot:
     runs-on: ubuntu-latest
-    if: github.actor != 'dependabot[bot]'
+    # Fork PRs don't receive the secret, so the review could only fail there.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    # The action allows several 30-minute attempts; normal runs take about a minute.
+    timeout-minutes: 30
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # Full history enables BugBot's git-history lens (detects silently undone fixes)
           fetch-depth: 0
 
       - name: Run Claude BugBot
-        uses: rekpero/claude-bugbot-github-action@v1.0.14
+        uses: rekpero/claude-bugbot-github-action@8eedc356796c3b6e73a2d2288fe10643702b8bfb # v1.0.14
         with:
           claude-setup-token: ${{ secrets.CLAUDE_SETUP_TOKEN }}
           # Optional alternatives / overrides:
