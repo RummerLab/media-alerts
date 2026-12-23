@@ -10,6 +10,8 @@ TRACKING_PARAMS = {
     "gclid",
     "mc_cid",
     "mc_eid",
+    "utm_id",
+    "ocid",
 }
 
 
@@ -19,14 +21,43 @@ def _is_google_host(host: str) -> bool:
     return host == "google.com" or host.endswith(".google.com")
 
 
+def _is_bing_host(host: str) -> bool:
+    return host == "bing.com" or host.endswith(".bing.com")
+
+
+def _is_web_url(url: str) -> bool:
+    """True for a parseable http(s) URL with a host."""
+    try:
+        parsed = urlparse(url)
+        parsed.port  # noqa: B018 - raises ValueError for a malformed port
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.hostname)
+
+
+def _query_target(query: str, *names: str) -> str:
+    params = parse_qs(query)
+    for name in names:
+        target = params.get(name, [""])[0]
+        if _is_web_url(target):
+            return target
+    return ""
+
+
 def unwrap_google_url(url: str) -> str:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
     if _is_google_host(host) and parsed.path == "/url":
-        target = parse_qs(parsed.query).get("q", [""])[0]
-        # Require a real http(s) scheme; startswith("http") accepts "httpevil://…".
-        if target.startswith(("http://", "https://")):
-            return target
+        return _query_target(parsed.query, "q", "url") or url
+    return url
+
+
+def unwrap_bing_url(url: str) -> str:
+    # The redirect's tid changes on every request, so it can never be deduplicated.
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if _is_bing_host(host) and parsed.path.lower() == "/news/apiclick.aspx":
+        return _query_target(parsed.query, "url") or url
     return url
 
 
@@ -44,9 +75,15 @@ def strip_tracking(url: str) -> str:
 
 
 def canonicalize_url(url: str) -> str:
+    """Return the dedupe/link form of a URL, or "" if it is not a usable web URL."""
     if not url:
         return ""
-    return strip_tracking(unwrap_google_url(url.strip()))
+    try:
+        unwrapped = unwrap_bing_url(unwrap_google_url(str(url).strip()))
+        cleaned = strip_tracking(unwrapped)
+    except ValueError:
+        return ""
+    return cleaned if _is_web_url(cleaned) else ""
 
 
 def host_of(url: str) -> str:
