@@ -10,8 +10,10 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e
 RUN python -m venv --without-pip /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
+# uv leaves a world-writable .lock behind, which the smoke test rejects.
 RUN --mount=type=bind,source=requirements.lock,target=requirements.lock \
-    uv pip install --python /opt/venv/bin/python --require-hashes --exclude-newer 3d -r requirements.lock
+    uv pip install --python /opt/venv/bin/python --require-hashes --exclude-newer 3d -r requirements.lock \
+    && rm -f /opt/venv/.lock
 
 FROM python:3.15.2-alpine3.24 AS runtime
 
