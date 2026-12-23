@@ -17,12 +17,10 @@ branch = true
 data_file = ".pytest_cache/.coverage"
 
 [tool.coverage.report]
-fail_under = 63
+fail_under = 92
 
 [tool.ruff]
-# Raise to py315 once open branches are merged: from py314 the formatter
-# rewrites every multi-exception except clause.
-target-version = "py313"
+target-version = "py315"
 line-length = 100
 exclude = [".venv", ".git", "__pycache__", "data"]
 
