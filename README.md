@@ -93,6 +93,19 @@ ruff check . --fix && ruff format .
 pytest
 ```
 
+## Protecting the main branch
+
+`.github/rulesets/main.json` is a ruleset for the default branch: changes go through a pull request (no approval needed), the `test`, `images / Build and smoke (amd64)` and `images / Build and smoke (arm64)` checks must pass, and the branch cannot be deleted or force-pushed. It is imported **disabled**, because the nightly job pushes straight to `main` with `GITHUB_TOKEN` and the ruleset would reject that push and its release tag.
+
+To turn it on, as a repository admin:
+
+1. Let the nightly job bypass the rule with a deploy key. Create an SSH key pair, add the public key under **Settings → Deploy keys** with write access, and save the private key as an Actions secret.
+2. In `.github/workflows/nightly-minor-deps-release.yml`, give the `commit` job's checkout step that secret as `ssh-key`. A tag pushed with a deploy key starts `docker-release.yml` by itself, so also make the "Choose what to release" step output an empty `ref` after pushing a new tag, or the release runs twice. Merge this before the next step.
+3. Under **Settings → Rules → Rulesets**, choose **New ruleset → Import a ruleset** and select `.github/rulesets/main.json`.
+4. Add **Deploy keys** to the ruleset's bypass list, set enforcement to **Active**, then check that the next nightly run with changes can still push (a run with no changes pushes nothing).
+
+Every deploy key with write access gets the same bypass, so keep no others. A push made with a deploy key starts the CI workflow on `main`, which a `GITHUB_TOKEN` push does not. Renaming a CI job changes its check name, so update the ruleset at the same time, or pull requests will wait for a check that never reports.
+
 ## Container releases and nightly dependency updates
 
 Production Compose pulls GHCR images with native ARM64 (Odroid) and AMD64 support. To deploy or upgrade, run from the existing deployment directory:
@@ -115,16 +128,3 @@ Nightly updates run at 00:37 Australia/Brisbane. Python direct constraints live 
 Only a changed **production** Python graph creates a patch version, tag, GitHub release, and image. This includes transitive and platform-specific runtime changes. Developer tooling and hash-only lock changes are committed after checks but do not release. With no changes, the run commits nothing. Tests, lint, and a local production image smoke test run in a read-only job before a separate job, which runs no updated packages, verifies the files and commits them; the release then checks both architectures. When a run creates no new version and the newest stable tag on `main` has no published GitHub release, it retries that release, so to withdraw a release for good, delete its tag as well. The bot refuses to rebase if `main` changed during validation, and pushes the tested commit/tag atomically. Branch rules must allow this bot to push dependency commits to `main`; failures remain visible in Actions rather than bypassing protections.
 
 To refresh manually, install `uv==0.14.0`, then run `python scripts/dependency_release.py update`. Do not edit generated lockfiles by hand. Nightly uses existing stable tags when choosing the next patch version, even if project metadata previously lagged behind a release.
-
-## Protecting the main branch
-
-`.github/rulesets/main.json` is a ruleset for the default branch: changes go through a pull request (no approval needed), the `test`, `images / Build and smoke (amd64)` and `images / Build and smoke (arm64)` checks must pass, and the branch cannot be deleted or force-pushed. It is imported **disabled**, because the nightly job pushes straight to `main` with `GITHUB_TOKEN` and the ruleset would reject that push and its release tag.
-
-To turn it on, as a repository admin:
-
-1. Let the nightly job bypass the rule with a deploy key. Create an SSH key pair, add the public key under **Settings → Deploy keys** with write access, and save the private key as an Actions secret.
-2. In `.github/workflows/nightly-minor-deps-release.yml`, give the `commit` job's checkout step that secret as `ssh-key`. A tag pushed with a deploy key starts `docker-release.yml` by itself, so also make the "Choose what to release" step output an empty `ref` after pushing a new tag, or the release runs twice. Merge this before the next step.
-3. Under **Settings → Rules → Rulesets**, choose **New ruleset → Import a ruleset** and select `.github/rulesets/main.json`.
-4. Add **Deploy keys** to the ruleset's bypass list, set enforcement to **Active**, then check that the next nightly run with changes can still push (a run with no changes pushes nothing).
-
-Every deploy key with write access gets the same bypass, so keep no others. A push made with a deploy key starts the CI workflow on `main`, which a `GITHUB_TOKEN` push does not. Renaming a CI job changes its check name, so update the ruleset at the same time, or pull requests will wait for a check that never reports.
