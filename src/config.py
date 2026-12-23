@@ -5,20 +5,31 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-QUERY = '"Jodie Rummer" OR RummerLab OR "Rummer Lab" OR Physioshark OR "Athletes of the Reef"'
+SEARCH_PHRASES = (
+    '"Jodie Rummer"',
+    "RummerLab",
+    '"Rummer Lab"',
+    "Physioshark",
+    '"Athletes of the Reef"',
+)
+QUERY = " OR ".join(SEARCH_PHRASES)
 ENCODED_QUERY = quote_plus(QUERY)
 
 GOOGLE_NEWS_AU = f"https://news.google.com/rss/search?q={ENCODED_QUERY}&hl=en-AU&gl=AU&ceid=AU:en"
 GOOGLE_NEWS_US = f"https://news.google.com/rss/search?q={ENCODED_QUERY}&hl=en&gl=US&ceid=US:en"
 GOOGLE_NEWS_GB = f"https://news.google.com/rss/search?q={ENCODED_QUERY}&hl=en-GB&gl=GB&ceid=GB:en"
-BING_NEWS = f"https://www.bing.com/news/search?q={ENCODED_QUERY}&format=rss"
+# Bing returns little or nothing for OR queries, so it gets one feed per phrase.
+BING_NEWS_URLS = tuple(
+    f"https://www.bing.com/news/search?q={quote_plus(phrase)}&format=rss"
+    for phrase in SEARCH_PHRASES
+)
 CONVERSATION_ATOM = "https://theconversation.com/profiles/jodie-l-rummer-711270/articles.atom"
 
 RSS_FEEDS: list[dict[str, str | bool]] = [
     {"name": "Google News AU", "url": GOOGLE_NEWS_AU},
     {"name": "Google News US", "url": GOOGLE_NEWS_US},
     {"name": "Google News UK", "url": GOOGLE_NEWS_GB},
-    {"name": "Bing News", "url": BING_NEWS},
+    *({"name": "Bing News", "url": url} for url in BING_NEWS_URLS),
     {
         "name": "The Conversation",
         "url": CONVERSATION_ATOM,

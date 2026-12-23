@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from calendar import timegm
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -154,18 +155,32 @@ def fetch_feed(name: str, url: str, trusted: bool = False) -> list[Article]:
             continue
         if article:
             articles.append(article)
-    logger.info("%s: %s entries", name, len(articles))
+    # Bing has a feed per phrase; fetch_rss_articles logs one total for them.
+    if name != "Bing News":
+        logger.info("%s: %s entries", name, len(articles))
     return articles
+
+
+# Pause between the per-phrase Bing searches so they don't arrive as a burst.
+BING_REQUEST_DELAY_SECONDS = 1.0
 
 
 def fetch_rss_articles() -> list[Article]:
     items: list[Article] = []
+    bing_urls: set[str] = set()
+    bing_requested = False
     for feed in RSS_FEEDS:
-        items.extend(
-            fetch_feed(
-                str(feed["name"]),
-                str(feed["url"]),
-                bool(feed.get("trusted", False)),
-            )
-        )
+        name = str(feed["name"])
+        is_bing = name == "Bing News"
+        if is_bing:
+            if bing_requested:
+                time.sleep(BING_REQUEST_DELAY_SECONDS)
+            bing_requested = True
+        articles = fetch_feed(name, str(feed["url"]), bool(feed.get("trusted", False)))
+        if is_bing:
+            bing_urls.update(article.url for article in articles)
+        # A story found by several phrases stays in every time: only one copy's
+        # snippet may pass the relevance filter, and duplicates are dropped after it.
+        items.extend(articles)
+    logger.info("Bing News: %s entries", len(bing_urls))
     return items
