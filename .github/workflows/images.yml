@@ -61,6 +61,8 @@ jobs:
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
       - name: Smoke test without secrets or network
         run: python scripts/smoke_container.py --image "$IMAGE:$TAG"
+      - name: Smoke test with the Compose restrictions
+        run: python -m scripts.smoke_compose --image "$IMAGE:$TAG"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: inputs.publish
         with:
