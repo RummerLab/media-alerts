@@ -86,6 +86,19 @@ def canonicalize_url(url: str) -> str:
     return cleaned if _is_web_url(cleaned) else ""
 
 
+def comparison_url(url: str) -> str:
+    """Return a key that ignores scheme, "www." and a trailing slash.
+
+    Only for matching: the result is never stored or emailed. Anything that is
+    not a web URL comes back unchanged.
+    """
+    if not _is_web_url(url):
+        return url
+    parsed = urlparse(url)
+    netloc = parsed.netloc.lower().removeprefix("www.")
+    return urlunparse(parsed._replace(scheme="https", netloc=netloc, path=parsed.path.rstrip("/")))
+
+
 def host_of(url: str) -> str:
     try:
         return (urlparse(url).hostname or "").lower().rstrip(".")

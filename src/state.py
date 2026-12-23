@@ -9,9 +9,24 @@ from pathlib import Path
 
 from .config import SEEN_PATH
 from .models import Article
-from .normalize import canonicalize_url
+from .normalize import canonicalize_url, comparison_url
 
 logger = logging.getLogger(__name__)
+
+# Headlines that unrelated stories share, so they only identify a story per outlet.
+_GENERIC_TITLES = frozenset(
+    {
+        "home",
+        "latest news",
+        "media release",
+        "media releases",
+        "media statement",
+        "news",
+        "news release",
+        "press release",
+        "statement",
+    }
+)
 
 # Keys that could not be written. Kept so this process does not email them again.
 _unsaved: set[str] = set()
@@ -92,16 +107,33 @@ def article_keys(article: Article) -> set[str]:
     title_key = " ".join(article.title.lower().split())
     # A placeholder title would make unrelated articles look like duplicates.
     if title_key and not (keys and title_key == "untitled"):
+        # Kept for generic titles too: older versions only know this form.
         keys.add(f"title:{title_key}")
+        if _is_generic(title_key):
+            outlet = " ".join(article.source.lower().split())
+            keys.add(f"outlet-title:{outlet}|{title_key}")
     return {key for key in keys if key}
+
+
+def _is_generic(title_key: str) -> bool:
+    return title_key.strip(" .:-|") in _GENERIC_TITLES
+
+
+def _match_keys(article: Article) -> set[str]:
+    keys = article_keys(article)
+    # With no URL the plain title is all there is to go on.
+    if any(not key.startswith(("title:", "outlet-title:")) for key in keys):
+        keys = {k for k in keys if not (k.startswith("title:") and _is_generic(k[6:]))}
+    return {comparison_url(key) for key in keys}
 
 
 def unseen_articles(articles: list[Article], seen: set[str]) -> list[Article]:
     fresh: list[Article] = []
     claimed: set[str] = set()
+    recorded = {comparison_url(key) for key in seen}
     for article in articles:
-        keys = article_keys(article)
-        if not keys & seen and not keys & claimed:
+        keys = _match_keys(article)
+        if not keys & recorded and not keys & claimed:
             fresh.append(article)
         # Duplicates claim their keys too, so a chain of them is caught.
         claimed.update(keys)
