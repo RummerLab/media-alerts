@@ -15,3 +15,18 @@ services:
     volumes:
       - ./data:/app/data
     restart: unless-stopped
+    init: true
+    # Lets a running digest finish on SIGTERM instead of being killed mid-send.
+    stop_grace_period: 2m
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
