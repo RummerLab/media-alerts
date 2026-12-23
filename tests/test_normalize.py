@@ -24,19 +24,20 @@ def test_strips_utm():
     assert canonicalize_url(url) == "https://www.theguardian.com/environment/story"
 
 
-def test_dedupes_same_story_from_two_feeds():
-    first = Article(
-        title="Walking sharks",
-        url="https://oceanographicmagazine.com/features/walking-sharks/",
-        source="Oceanographic Magazine",
-        feed="Google News AU",
-    )
-    second = Article(
-        title="Walking sharks",
-        url="https://oceanographicmagazine.com/features/walking-sharks/?utm_source=bing",
-        source="Oceanographic Magazine",
-        feed="Bing News",
-    )
-    fresh = unseen_articles([first, second], set())
-    assert len(fresh) == 1
-    assert article_keys(first) & article_keys(second)
+def _walking_sharks(title: str, url: str) -> Article:
+    return Article(title=title, url=url, source="Oceanographic Magazine")
+
+
+def test_dedupes_same_url_under_different_headlines():
+    url = "https://oceanographicmagazine.com/features/walking-sharks/"
+    first = _walking_sharks("Walking sharks", url)
+    second = _walking_sharks("The sharks that walk", f"{url}?utm_source=bing")
+    assert unseen_articles([first, second], set()) == [first]
+    assert unseen_articles([second], article_keys(first)) == []
+
+
+def test_dedupes_same_headline_under_different_urls():
+    first = _walking_sharks("Walking sharks", "https://oceanographicmagazine.com/walking-sharks/")
+    second = _walking_sharks("  Walking   SHARKS ", "https://example.com/syndicated/sharks")
+    assert unseen_articles([first, second], set()) == [first]
+    assert unseen_articles([second], article_keys(first)) == []

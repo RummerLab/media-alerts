@@ -8,7 +8,16 @@ requires-python = ">=3.12"
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-addopts = "-q --tb=short"
+addopts = "-q --tb=short --cov --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["src", "scripts"]
+branch = true
+# Kept with pytest's cache, which git and Docker already ignore.
+data_file = ".pytest_cache/.coverage"
+
+[tool.coverage.report]
+fail_under = 63
 
 [tool.ruff]
 target-version = "py312"

@@ -37,5 +37,7 @@ def test_newsapi_uses_top_headlines_endpoint(mock_get: MagicMock) -> None:
 
 
 @patch("src.sources.newsapi.NEWS_API_ORG_KEY", "")
-def test_newsapi_skips_without_key() -> None:
+@patch("src.sources.newsapi.requests.get")
+def test_newsapi_skips_without_key(mock_get: MagicMock) -> None:
     assert fetch_newsapi_articles() == []
+    mock_get.assert_not_called()
