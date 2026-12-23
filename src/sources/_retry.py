@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from email.utils import parsedate_to_datetime
 
 import requests
@@ -53,10 +54,13 @@ def stop_retrying() -> None:
     _stopping = True
 
 
-def get(name: str, url: str, *, timeout: float, **kwargs: object) -> requests.Response:
-    """Like requests.get plus raise_for_status, retrying brief failures.
+def with_retries(
+    name: str, send: Callable[[float], requests.Response], *, timeout: float
+) -> requests.Response:
+    """Call send(timeout) and raise_for_status, retrying brief failures.
 
-    Raises the last error. Logs never include the URL, which can carry an API key.
+    Raises the last error. The caller makes the request itself, so URLs and API
+    keys never pass through here and cannot end up in these logs.
     """
     global _run_spent
     added = 0.0
@@ -64,7 +68,7 @@ def get(name: str, url: str, *, timeout: float, **kwargs: object) -> requests.Re
     for retry in range(len(BACKOFF_SECONDS) + 1):
         started = _clock()
         try:
-            response = requests.get(url, timeout=attempt_timeout, **kwargs)
+            response = send(attempt_timeout)
             response.raise_for_status()
             return response
         except requests.HTTPError as exc:

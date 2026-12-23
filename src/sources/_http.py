@@ -8,7 +8,7 @@ import requests
 
 from ..config import USER_AGENT
 from ..normalize import canonicalize_url
-from ._retry import get
+from ._retry import with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +28,14 @@ def fetch_json(
     Only set log_body for requests that send no key, as APIs may echo it back.
     """
     try:
-        response = get(
+        response = with_retries(
             name,
-            url,
-            params=params,
-            headers={"User-Agent": USER_AGENT, **(headers or {})},
+            lambda seconds: requests.get(
+                url,
+                params=params,
+                headers={"User-Agent": USER_AGENT, **(headers or {})},
+                timeout=seconds,
+            ),
             timeout=timeout,
         )
     except requests.HTTPError as exc:

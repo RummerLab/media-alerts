@@ -12,7 +12,7 @@ import requests
 from ..config import RSS_FEEDS, USER_AGENT
 from ..models import Article
 from ..normalize import canonicalize_url
-from ._retry import get
+from ._retry import with_retries
 from ._text import plain_text
 
 logger = logging.getLogger(__name__)
@@ -103,14 +103,14 @@ def _to_article(entry: object, feed: str, trusted: bool) -> Article | None:
 
 
 def fetch_feed(name: str, url: str, trusted: bool = False) -> list[Article]:
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
+    }
     try:
-        response = get(
+        response = with_retries(
             name,
-            url,
-            headers={
-                "User-Agent": USER_AGENT,
-                "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
-            },
+            lambda seconds: requests.get(url, headers=headers, timeout=seconds),
             timeout=30,
         )
     except requests.RequestException as exc:
