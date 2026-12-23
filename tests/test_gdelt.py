@@ -1,7 +1,10 @@
+import json
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
+from src.config import QUERY
 from src.sources.gdelt import _normalize_seendate, _timespan, fetch_gdelt_articles
 
 
@@ -17,7 +20,7 @@ def test_normalize_seendate() -> None:
     assert _normalize_seendate("not-a-date") == "not-a-date"
 
 
-@patch("src.sources.gdelt.requests.get")
+@patch("requests.get")
 def test_gdelt_fetches_artlist(mock_get: MagicMock) -> None:
     mock_get.return_value = MagicMock(
         **{
@@ -47,9 +50,57 @@ def test_gdelt_fetches_artlist(mock_get: MagicMock) -> None:
     assert params["mode"] == "ArtList"
     assert params["format"] == "json"
     assert "apiKey" not in params
+    assert params["query"] == f"({QUERY})"
 
 
-@patch("src.sources.gdelt.requests.get")
+@patch("requests.get")
 def test_gdelt_returns_empty_on_failure(mock_get: MagicMock) -> None:
     mock_get.side_effect = requests.exceptions.ConnectionError("reset")
     assert fetch_gdelt_articles() == []
+
+
+def make_response(body: str) -> requests.Response:
+    response = requests.Response()
+    response.status_code = 200
+    response.encoding = "utf-8"
+    response._content = body.encode()
+    return response
+
+
+@patch("requests.get")
+def test_gdelt_logs_plain_text_error(mock_get: MagicMock, caplog) -> None:
+    mock_get.return_value = make_response(
+        "Queries containing OR'd terms must be surrounded by ().\n"
+    )
+
+    assert fetch_gdelt_articles() == []
+    assert "surrounded by ()" in caplog.text
+    assert any(record.levelname == "WARNING" for record in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        [],
+        None,
+        {"articles": None},
+        {"articles": "nope"},
+        {"articles": [None]},
+        {"articles": [1, "x", [], {"url": 5}, {"url": "http://[bad"}]},
+    ],
+)
+@patch("requests.get")
+def test_gdelt_bad_payloads_return_empty(mock_get: MagicMock, payload: object) -> None:
+    mock_get.return_value = make_response(json.dumps(payload))
+    assert fetch_gdelt_articles() == []
+
+
+@patch("requests.get")
+def test_gdelt_wrong_field_types_fall_back(mock_get: MagicMock) -> None:
+    item = {"url": "https://example.com/a", "title": 7, "domain": ["x"], "seendate": 2026}
+    mock_get.return_value = make_response(json.dumps({"articles": [None, item]}))
+
+    (article,) = fetch_gdelt_articles()
+
+    assert (article.title, article.source, article.published) == ("Untitled", "GDELT", "")
