@@ -1,38 +1,97 @@
 import json
+import logging
+import os
+import stat
+import tempfile
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
-from .config import DATA_DIR, SEEN_PATH
+from .config import SEEN_PATH
 from .models import Article
 from .normalize import canonicalize_url
 
+logger = logging.getLogger(__name__)
 
-def load_seen() -> set[str]:
+# Keys that could not be written. Kept so this process does not email them again.
+_unsaved: set[str] = set()
+
+
+def load_seen(*, set_aside_corrupt: bool = False) -> set[str]:
+    """Return the seen keys.
+
+    An unreadable file raises OSError. A corrupt one counts as empty, and is only
+    moved out of the way when set_aside_corrupt is true (dry runs must not write).
+    """
     path = Path(SEEN_PATH)
-    if not path.exists():
-        return set()
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return set()
-    if isinstance(payload, list):
-        return {str(item) for item in payload}
-    return set()
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return set(_unsaved)
+    try:
+        payload = json.loads(data.decode("utf-8"))
+        if not isinstance(payload, list):
+            raise ValueError("not a JSON list")
+    except ValueError as exc:
+        logger.error("Corrupt state file %s: %s", path, exc)
+        if set_aside_corrupt:
+            _set_aside(path)
+        return set(_unsaved)
+    return {str(item) for item in payload} | _unsaved
+
+
+def _set_aside(path: Path) -> None:
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    target = path.with_name(f"{path.name}.corrupt-{stamp}")
+    path.replace(target)
+    logger.error("Moved corrupt state file to %s; starting with empty history", target)
+
+
+def ensure_state_writable() -> None:
+    """Raise before anything is emailed if the state could not be recorded."""
+    directory = Path(SEEN_PATH).parent
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=directory):
+            pass
+    except OSError as exc:
+        raise RuntimeError(f"State directory {directory} is not writable: {exc}") from exc
 
 
 def save_seen(seen: set[str]) -> None:
-    path = Path(SEEN_PATH)
+    """Write the seen keys. A failure is logged and the keys are retried next time."""
+    try:
+        _write_atomic(Path(SEEN_PATH), json.dumps(sorted(seen), indent=2) + "\n")
+    except OSError:
+        _unsaved.update(seen)
+        logger.exception("Could not save %s; will retry on the next run", SEEN_PATH)
+    else:
+        _unsaved.clear()
+
+
+def _write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(sorted(seen), indent=2) + "\n",
-        encoding="utf-8",
-    )
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    # Not mkstemp: its 0600 mode would replace the permissions of the old file.
+    handle = temp.open("x", encoding="utf-8")
+    try:
+        with handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if path.exists():
+            os.chmod(temp, stat.S_IMODE(path.stat().st_mode))
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def article_keys(article: Article) -> set[str]:
     keys = {canonicalize_url(article.url)} if article.url else set()
     keys.update(canonicalize_url(url) for url in article.extra_urls if url)
     title_key = " ".join(article.title.lower().split())
-    if title_key:
+    # A placeholder title would make unrelated articles look like duplicates.
+    if title_key and not (keys and title_key == "untitled"):
         keys.add(f"title:{title_key}")
     return {key for key in keys if key}
 
@@ -42,9 +101,9 @@ def unseen_articles(articles: list[Article], seen: set[str]) -> list[Article]:
     claimed: set[str] = set()
     for article in articles:
         keys = article_keys(article)
-        if keys & seen or keys & claimed:
-            continue
-        fresh.append(article)
+        if not keys & seen and not keys & claimed:
+            fresh.append(article)
+        # Duplicates claim their keys too, so a chain of them is caught.
         claimed.update(keys)
     return fresh
 
@@ -53,5 +112,4 @@ def mark_seen(articles: list[Article], seen: set[str]) -> set[str]:
     updated = set(seen)
     for article in articles:
         updated.update(article_keys(article))
-    Path(DATA_DIR).mkdir(parents=True, exist_ok=True)
     return updated
