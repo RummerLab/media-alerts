@@ -212,7 +212,7 @@ def test_dry_run_neither_sends_nor_saves(monkeypatch, capsys):
 )
 def test_cli_modes(monkeypatch, argv, expected):
     called = []
-    monkeypatch.setattr(digest, "run_once", lambda: called.append("once"))
+    monkeypatch.setattr(digest, "run_once", lambda **kwargs: called.append("once"))
     monkeypatch.setattr(digest, "run_schedule", lambda: called.append("schedule") or 0)
 
     assert digest.main(argv) == 0

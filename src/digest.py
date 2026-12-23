@@ -85,18 +85,31 @@ def collect_articles() -> list[Article]:
     return kept
 
 
-def run_once() -> int:
+def run_once(*, require_saved: bool = False) -> int:
+    """Run one digest and return the number of new items.
+
+    require_saved raises if the history could not be saved. The scheduler leaves it off
+    because it retries with the keys it still holds in memory.
+    """
     articles = collect_articles()
     seen = load_seen(set_aside_corrupt=True)
     fresh = unseen_articles(articles, seen)
     logger.info("Fetched %s relevant items, %s new", len(articles), len(fresh))
     if not fresh:
-        save_seen(mark_seen(articles, seen))
+        saved = save_seen(mark_seen(articles, seen))
         logger.info("No new items; email not sent")
+        if require_saved and not saved:
+            raise RuntimeError(
+                "No new items, so nothing was emailed, but the history was not saved"
+            )
         return 0
     ensure_state_writable()
     send_digest(fresh)
-    save_seen(mark_seen(articles, seen))
+    saved = save_seen(mark_seen(articles, seen))
+    if require_saved and not saved:
+        raise RuntimeError(
+            f"{len(fresh)} new item(s) were emailed but not saved; the next run will send them again"
+        )
     return len(fresh)
 
 
@@ -169,6 +182,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(articles)} new item(s)")
         return 0
     if args.once:
-        run_once()
+        run_once(require_saved=True)
         return 0
     return run_schedule()
