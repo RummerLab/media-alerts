@@ -7,11 +7,13 @@ import logging
 import requests
 
 from ..config import USER_AGENT
+from ..health import reports_outcome
 from ..normalize import canonicalize_url
 
 logger = logging.getLogger(__name__)
 
 
+@reports_outcome
 def fetch_json(
     name: str,
     url: str,

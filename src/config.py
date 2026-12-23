@@ -96,6 +96,10 @@ MAIL_TO = [
 MAIL_CC = [
     address.strip() for address in os.environ.get("MAIL_CC", "").split(",") if address.strip()
 ]
+# Source warnings are for whoever maintains the digest, so MAIL_CC is left out.
+ALERT_TO = [
+    address.strip() for address in _env("ALERT_TO").split(",") if address.strip()
+] or MAIL_TO
 
 GUARDIAN_API_KEY = os.environ.get("THE_GUARDIAN_API_KEY", "").strip()
 NEWS_API_ORG_KEY = os.environ.get("NEWS_API_ORG_KEY", "").strip()

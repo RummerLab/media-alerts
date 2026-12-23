@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .config import DIGEST_HOUR, DIGEST_MINUTE, LOOKBACK_DAYS, RUN_ON_START
 from .emailer import send_digest
 from .filters import is_own_site, is_relevant
+from .health import finish_run, record_items
+from .healthcheck import beat
 from .models import Article
 from .sources import (
     fetch_gdelt_articles,
@@ -66,6 +68,7 @@ def _fetch_all() -> list[Article]:
                 type(error).__name__,
                 "".join(traceback.format_tb(error.__traceback__)),
             )
+    record_items(items)
     return items
 
 
@@ -92,6 +95,7 @@ def run_once(*, require_saved: bool = False) -> int:
     because it retries with the keys it still holds in memory.
     """
     articles = collect_articles()
+    finish_run()
     seen = load_seen(set_aside_corrupt=True)
     fresh = unseen_articles(articles, seen)
     logger.info("Fetched %s relevant items, %s new", len(articles), len(fresh))
@@ -150,6 +154,7 @@ def run_schedule() -> int:
             raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, stop)
+    beat(0)
     if RUN_ON_START:
         _run_guarded()
     while True:
@@ -157,6 +162,7 @@ def run_schedule() -> int:
         if stopping:
             return 0
         wait = _seconds_until_next_run()
+        beat(wait)
         logger.info("Sleeping %.0f seconds until next digest", wait)
         time.sleep(wait)
         sleeping = False
