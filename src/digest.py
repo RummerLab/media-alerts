@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import signal
 import time
+import traceback
 from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .config import DIGEST_HOUR, DIGEST_MINUTE, LOOKBACK_DAYS, RUN_ON_START
 from .emailer import send_digest
@@ -24,6 +27,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+DEFAULT_TIMEZONE = "Australia/Brisbane"
+
 
 def _parse_published(value: str) -> datetime | None:
     if not value:
@@ -37,13 +42,29 @@ def _parse_published(value: str) -> datetime | None:
         return None
 
 
+def _fetch_all() -> list[Article]:
+    items: list[Article] = []
+    for fetch in (
+        fetch_rss_articles,
+        fetch_gdelt_articles,
+        fetch_guardian_articles,
+        fetch_newsapi_articles,
+    ):
+        try:
+            items.extend(fetch())
+        except Exception as error:
+            # Not logger.exception: request errors quote the URL, API key included.
+            logger.error(
+                "%s failed with %s\n%s",
+                fetch.__name__,
+                type(error).__name__,
+                "".join(traceback.format_tb(error.__traceback__)),
+            )
+    return items
+
+
 def collect_articles() -> list[Article]:
-    items = [
-        *fetch_rss_articles(),
-        *fetch_gdelt_articles(),
-        *fetch_guardian_articles(),
-        *fetch_newsapi_articles(),
-    ]
+    items = _fetch_all()
     cutoff = datetime.now(UTC) - timedelta(days=LOOKBACK_DAYS)
     kept: list[Article] = []
     for article in items:
@@ -73,33 +94,61 @@ def run_once() -> int:
 
 
 def _seconds_until_next_run() -> float:
-    tz = ZoneInfo("Australia/Brisbane")
+    tz = _schedule_timezone()
     now = datetime.now(tz)
-    target = now.replace(hour=DIGEST_HOUR, minute=DIGEST_MINUTE, second=0, microsecond=0)
-    if target <= now:
+    target = now.replace(hour=DIGEST_HOUR, minute=DIGEST_MINUTE, second=0, microsecond=0, fold=0)
+    # Compare and subtract in UTC: same-zone arithmetic ignores DST offset changes.
+    if target.astimezone(UTC) <= now.astimezone(UTC):
         target += timedelta(days=1)
-    return max(1.0, (target - now).total_seconds())
+    return max(1.0, (target.astimezone(UTC) - now.astimezone(UTC)).total_seconds())
+
+
+def _schedule_timezone() -> ZoneInfo:
+    name = os.environ.get("TZ", "").strip() or DEFAULT_TIMEZONE
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        logger.warning("Invalid TZ %r; using %s", name, DEFAULT_TIMEZONE)
+        return ZoneInfo(DEFAULT_TIMEZONE)
+
+
+def _run_guarded() -> None:
+    try:
+        run_once()
+    except Exception:
+        logger.exception("Digest run failed")
 
 
 def run_schedule() -> int:
+    stopping = sleeping = False
+
+    def stop(signum, frame) -> None:
+        nonlocal stopping
+        stopping = True
+        # Exit at once only when idle, so an email being sent is never cut off.
+        if sleeping:
+            raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
     if RUN_ON_START:
-        run_once()
+        _run_guarded()
     while True:
+        sleeping = True
+        if stopping:
+            return 0
         wait = _seconds_until_next_run()
         logger.info("Sleeping %.0f seconds until next digest", wait)
         time.sleep(wait)
-        try:
-            run_once()
-        except Exception:
-            logger.exception("Digest run failed")
-    return 0
+        sleeping = False
+        _run_guarded()
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="RummerLab media digest")
-    parser.add_argument("--once", action="store_true", help="Run one digest and exit")
-    parser.add_argument("--schedule", action="store_true", help="Run daily at DIGEST_HOUR")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--once", action="store_true", help="Run one digest and exit")
+    mode.add_argument("--schedule", action="store_true", help="Run daily at DIGEST_HOUR (default)")
+    mode.add_argument(
         "--dry-run",
         action="store_true",
         help="Fetch and print new items without sending email",
