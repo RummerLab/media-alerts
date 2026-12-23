@@ -6,7 +6,8 @@ WORKDIR /src
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /usr/local/bin/uv
 
-RUN python -m venv /opt/venv
+# No pip in the venv: uv installs into it from outside.
+RUN python -m venv --without-pip /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 RUN --mount=type=bind,source=requirements.lock,target=requirements.lock \
@@ -30,8 +31,10 @@ RUN --mount=type=cache,target=/etc/apk/cache,sharing=locked \
     && mkdir -p /app/data \
     && chown appuser:appgroup /app/data
 
-COPY --from=build --chown=appuser:appgroup /opt/venv /opt/venv
-COPY --chown=appuser:appgroup src ./src
+# Code stays root-owned so the app cannot rewrite itself; --chmod keeps it
+# readable by any APP_UID even if the checkout has restrictive modes.
+COPY --from=build /opt/venv /opt/venv
+COPY --chmod=u=rwX,go=rX src ./src
 
 USER appuser
 
