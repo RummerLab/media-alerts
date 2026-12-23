@@ -44,14 +44,31 @@ EXCLUDED_HOST_SUFFIXES = (
     "physioshark.org",
 )
 
-DATA_DIR = os.environ.get("DATA_DIR", "data")
+
+def _env(name: str, default: str = "") -> str:
+    """Return the stripped variable, treating blank the same as unset."""
+    return os.environ.get(name, "").strip() or default
+
+
+def _env_int(name: str, default: int, minimum: int, maximum: int) -> int:
+    """Return a range-checked integer. Errors never echo the value: it may be a secret."""
+    try:
+        value = int(_env(name, str(default)))
+    except ValueError:
+        raise ValueError(f"{name} must be a whole number") from None
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{name} must be between {minimum} and {maximum}")
+    return value
+
+
+DATA_DIR = _env("DATA_DIR", "data")
 SEEN_PATH = os.path.join(DATA_DIR, "seen.json")
 
-SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
-SMTP_USER = os.environ.get("SMTP_USER", "")
-SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
-MAIL_FROM = os.environ.get("MAIL_FROM", SMTP_USER)
+SMTP_HOST = _env("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = _env_int("SMTP_PORT", 587, 1, 65535)
+SMTP_USER = _env("SMTP_USER")
+SMTP_PASSWORD = _env("SMTP_PASSWORD")
+MAIL_FROM = _env("MAIL_FROM", SMTP_USER)
 MAIL_TO = [
     address.strip()
     for address in os.environ.get("MAIL_TO", "athletesofthereef@gmail.com").split(",")
@@ -63,14 +80,9 @@ MAIL_CC = [
 
 GUARDIAN_API_KEY = os.environ.get("THE_GUARDIAN_API_KEY", "").strip()
 NEWS_API_ORG_KEY = os.environ.get("NEWS_API_ORG_KEY", "").strip()
-NEWSAPI_AI_KEY = os.environ.get("NEWSAPI_AI_KEY", "").strip()
-NEWSAPI_COM_KEY = os.environ.get("NEWSAPI_COM_KEY", "").strip()
-GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY", "").strip()
-GOOGLE_CX_ID = os.environ.get("GOOGLE_CX_ID", "").strip()
-SCRAPER_API_KEY = os.environ.get("SCRAPER_API_KEY", "").strip()
 
-DIGEST_HOUR = int(os.environ.get("DIGEST_HOUR", "7"))
-DIGEST_MINUTE = int(os.environ.get("DIGEST_MINUTE", "0"))
-LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", "7"))
-RUN_ON_START = os.environ.get("RUN_ON_START", "0").lower() in {"1", "true", "yes"}
+DIGEST_HOUR = _env_int("DIGEST_HOUR", 7, 0, 23)
+DIGEST_MINUTE = _env_int("DIGEST_MINUTE", 0, 0, 59)
+LOOKBACK_DAYS = _env_int("LOOKBACK_DAYS", 7, 1, 90)
+RUN_ON_START = _env("RUN_ON_START").lower() in {"1", "true", "yes", "on"}
 USER_AGENT = "RummerLabMediaAlerts/1.0 (+https://rummerlab.com)"
