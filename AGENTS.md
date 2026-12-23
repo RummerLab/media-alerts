@@ -15,15 +15,26 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate
 # Unix:    source .venv/bin/activate
 pip install -r requirements.txt
-pip install -r requirements-dev.txt   # ruff + pytest
+# Dev tools (ruff, pytest)
+pip install -r requirements-dev.txt
 ```
 
 Secrets: copy `.env.example` → `.env`. Never commit `.env` (gitignored).
 
+Run the published image:
+
 ```bash
-docker compose up -d --build
+docker compose pull
+docker compose up -d --no-build
 docker compose run --rm digest python -m src --once
 docker compose run --rm digest python -m src --dry-run
+```
+
+Build and run local code (the build config is in `docker-compose.build.yml`, so pass both files to every command):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.build.yml run --rm digest python -m src --dry-run
 ```
 
 ## Lint and format (mandatory)
@@ -106,9 +117,7 @@ Images and CI install hash-pinned `requirements*.lock`; direct constraints remai
 When reviewing or merging **major-version** Dependabot or package updates:
 
 1. **Read the upstream migration guide / changelog** before merging. Do not rely solely on a passing container build (`docker build` only verifies `install`, not runtime execution paths).
-2. **Verify exports and constructors at runtime:**
-   - Check whether default exports moved to named exports (e.g., `pbf` v5 exporting `{ PbfReader, PbfWriter }` instead of a default constructor) or factory functions became ES classes requiring `new` (e.g., `geojson-vt` v5).
-   - Check framework route syntax and middleware compatibility (e.g., Express 5 path-to-regexp rules, React peer dependency alignment across `@types/react` and `@types/react-dom`).
+2. **Keep the lockfiles in step:**
    - For Python lockfile repos (`uv pip compile`), always recompile `requirements.lock` and `requirements-dev.lock` when `requirements.txt` ranges change so `uv pip sync` and nightly constrained upgrades stay consistent.
 3. **Regenerate lockfiles with the repo's pinned package manager** (e.g., `pnpm@10.33.0`, `pnpm@12.15.0`, `npm`, or `uv==0.13.7`) when rebasing or combining multiple dependency PRs.
-4. **Run a runtime smoke test** (lint, unit tests, module import check, and endpoint/container health check) before promoting to `main` and publishing a release.
+4. **Run a runtime smoke test** (lint, unit tests, module import check, and the container smoke test `python scripts/smoke_container.py --image <image>`) before promoting to `main` and publishing a release.
