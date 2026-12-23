@@ -73,9 +73,11 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list:
         def sendmail(self, from_addr, to_addrs, message, *args, **kwargs):
             parse = message_from_bytes if isinstance(message, bytes) else message_from_string
             sent.append(parse(message, policy=policy.default))
+            return {}
 
         def send_message(self, message, *args, **kwargs):
             sent.append(message_from_bytes(message.as_bytes(), policy=policy.default))
+            return {}
 
         def quit(self):
             pass
