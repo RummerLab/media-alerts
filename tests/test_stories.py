@@ -1,6 +1,6 @@
 import pytest
 
-from src import digest, emailer, grouping, state
+from src import digest, emailer, state, stories
 from src.models import Article
 
 
@@ -12,7 +12,7 @@ def art(title, outlet="ABC News", url=None, **fields):
 def group(articles, seen=()):
     seen = set(seen)
     fresh = state.unseen_articles(articles, seen)
-    return grouping.group_stories(fresh, articles, seen)
+    return stories.group_stories(fresh, articles, seen)
 
 
 def outlets(entry):
@@ -182,7 +182,7 @@ def test_a_grouping_failure_still_sends_the_items(monkeypatch, caplog):
     def boom(*args):
         raise ValueError("bad")
 
-    monkeypatch.setattr(grouping, "_group", boom)
+    monkeypatch.setattr(stories, "_group", boom)
     items = [art(LONG), art("Another story about reef sharks", "Cosmos")]
 
     assert group(items) == items

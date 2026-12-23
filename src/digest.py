@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .config import DIGEST_HOUR, DIGEST_MINUTE, LOOKBACK_DAYS, RUN_ON_START
 from .emailer import send_digest
 from .filters import is_own_site, is_relevant
-from .grouping import group_stories
 from .models import Article
 from .sources import (
     fetch_gdelt_articles,
@@ -27,6 +26,7 @@ from .state import (
     save_seen,
     unseen_articles,
 )
+from .stories import group_stories
 
 logging.basicConfig(
     level=logging.INFO,
