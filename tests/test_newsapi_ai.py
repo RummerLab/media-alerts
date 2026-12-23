@@ -6,6 +6,7 @@ import pytest
 import requests
 
 from src.filters import is_relevant
+from src.models import Article
 from src.sources import newsapi_ai
 from src.sources.newsapi_ai import fetch_newsapi_ai_articles
 
@@ -192,6 +193,7 @@ def test_digest_collects_from_this_source(monkeypatch):
 
     for name in ("rss", "gdelt", "guardian", "newsapi"):
         monkeypatch.setattr(digest, f"fetch_{name}_articles", lambda: [])
-    monkeypatch.setattr(digest, "fetch_newsapi_ai_articles", lambda: ["sentinel"])
+    article = Article(title="t", url="https://example.com/a", source="s", feed="NewsAPI.ai")
+    monkeypatch.setattr(digest, "fetch_newsapi_ai_articles", lambda: [article])
 
-    assert digest._fetch_all() == ["sentinel"]
+    assert digest._fetch_all() == [article]
