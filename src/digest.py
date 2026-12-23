@@ -114,7 +114,7 @@ def _schedule_timezone() -> ZoneInfo:
     name = os.environ.get("TZ", "").strip() or DEFAULT_TIMEZONE
     try:
         return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError, OSError):
+    except ZoneInfoNotFoundError, ValueError, OSError:
         logger.warning("Invalid TZ %r; using %s", name, DEFAULT_TIMEZONE)
         return ZoneInfo(DEFAULT_TIMEZONE)
 

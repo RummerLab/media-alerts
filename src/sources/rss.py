@@ -4,7 +4,6 @@ import logging
 from calendar import timegm
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from html.parser import HTMLParser
 
 import feedparser
 import requests
@@ -12,35 +11,9 @@ import requests
 from ..config import RSS_FEEDS, USER_AGENT
 from ..models import Article
 from ..normalize import canonicalize_url
+from ._text import plain_text
 
 logger = logging.getLogger(__name__)
-
-# Tags that do not separate words; any other tag becomes a space.
-_INLINE_TAGS = {"a", "abbr", "b", "cite", "code", "em", "i", "span", "strong", "sub", "sup", "u"}
-
-
-class _TextExtractor(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__()
-        self.parts: list[str] = []
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag not in _INLINE_TAGS:
-            self.parts.append(" ")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag not in _INLINE_TAGS:
-            self.parts.append(" ")
-
-    def handle_data(self, data: str) -> None:
-        self.parts.append(data)
-
-
-def _plain_text(markup: str) -> str:
-    parser = _TextExtractor()
-    parser.feed(markup)
-    parser.close()
-    return " ".join("".join(parser.parts).split())
 
 
 def _entry_datetime(entry: object) -> datetime | None:
@@ -49,7 +22,7 @@ def _entry_datetime(entry: object) -> datetime | None:
         if parsed:
             try:
                 return datetime.fromtimestamp(timegm(parsed), tz=UTC)
-            except (OverflowError, OSError, TypeError, ValueError):
+            except OverflowError, OSError, TypeError, ValueError:
                 pass
     for attr in ("published", "updated"):
         value = getattr(entry, attr, None)
@@ -60,16 +33,16 @@ def _entry_datetime(entry: object) -> datetime | None:
             if stamp.tzinfo is None:
                 stamp = stamp.replace(tzinfo=UTC)
             return stamp.astimezone(UTC)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             continue
     return None
 
 
 def _snippet(entry: object, title: str, source: str) -> str:
     summary = getattr(entry, "summary", "") or getattr(entry, "description", "") or ""
-    text = _plain_text(str(summary))
+    text = plain_text(str(summary))
     # Google News summaries are only the headline and outlet again.
-    headline = _plain_text(title)
+    headline = plain_text(title)
     if text in (headline, f"{headline} {source}", f"{headline} - {source}"):
         return ""
     return text[:400]

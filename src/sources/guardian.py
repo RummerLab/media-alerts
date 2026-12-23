@@ -1,22 +1,14 @@
 from __future__ import annotations
 
-import html
 import logging
-import re
 from datetime import UTC, datetime, timedelta
 
 from ..config import GUARDIAN_API_KEY, LOOKBACK_DAYS, QUERY
 from ..models import Article
 from ._http import dict_items, fetch_json, text_field, url_field
+from ._text import plain_text
 
 logger = logging.getLogger(__name__)
-
-
-def _plain_text(markup: str) -> str:
-    """Strip the HTML that Guardian puts in trailText."""
-    text = re.sub(r"<(?:br|/p|/li)\b[^>]*>", " ", markup, flags=re.IGNORECASE)
-    text = re.sub(r"</?[a-z][^>]*>", "", text, flags=re.IGNORECASE)
-    return " ".join(html.unescape(text).split())
 
 
 def fetch_guardian_articles() -> list[Article]:
@@ -57,7 +49,7 @@ def fetch_guardian_articles() -> list[Article]:
                 or "Untitled",
                 url=url,
                 source="The Guardian",
-                snippet=_plain_text(text_field(fields.get("trailText"))),
+                snippet=plain_text(text_field(fields.get("trailText"))),
                 published=text_field(item.get("webPublicationDate")),
                 feed="Guardian API",
             )

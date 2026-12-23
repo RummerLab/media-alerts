@@ -68,7 +68,4 @@ def text_field(value: object) -> str:
 
 
 def url_field(value: object) -> str:
-    try:
-        return canonicalize_url(text_field(value))
-    except ValueError:
-        return ""
+    return canonicalize_url(text_field(value))

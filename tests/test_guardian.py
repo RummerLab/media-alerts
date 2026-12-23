@@ -118,3 +118,13 @@ def test_key_never_logged(mock_get, failure, caplog):
     assert fetch_guardian_articles() == []
     assert "Guardian" in caplog.text
     assert SECRET not in caplog.text
+
+
+@patch("requests.get")
+def test_snippet_separates_words_at_block_tags(mock_get):
+    item = {"webUrl": "https://www.theguardian.com/a", "fields": {"trailText": "a<p>b</p>c"}}
+    mock_get.return_value = make_response({"response": {"results": [item]}})
+
+    [article] = fetch_guardian_articles()
+
+    assert article.snippet == "a b c"
