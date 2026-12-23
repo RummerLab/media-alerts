@@ -3,11 +3,9 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-import requests
-
-from ..config import LOOKBACK_DAYS, QUERY, USER_AGENT
+from ..config import LOOKBACK_DAYS, QUERY
 from ..models import Article
-from ..normalize import canonicalize_url
+from ._http import dict_items, fetch_json, text_field, url_field
 
 logger = logging.getLogger(__name__)
 
@@ -33,42 +31,37 @@ def _normalize_seendate(value: str) -> str:
 
 def fetch_gdelt_articles() -> list[Article]:
     """Fetch matching articles from the free GDELT DOC 2.0 API (no key required)."""
-    try:
-        response = requests.get(
-            GDELT_DOC_URL,
-            params={
-                "query": QUERY,
-                "mode": "ArtList",
-                "maxrecords": 250,
-                "timespan": _timespan(LOOKBACK_DAYS),
-                "format": "json",
-                "sort": "DateDesc",
-            },
-            headers={"User-Agent": USER_AGENT},
-            timeout=45,
-        )
-        response.raise_for_status()
-        if not response.text.strip():
-            logger.info("GDELT: 0 entries (empty response)")
-            return []
-        payload = response.json()
-    except (requests.RequestException, ValueError) as exc:
-        logger.warning("GDELT failed: %s", exc)
+    payload = fetch_json(
+        "GDELT",
+        GDELT_DOC_URL,
+        params={
+            # GDELT rejects OR'd terms that are not wrapped in parentheses.
+            "query": f"({QUERY})",
+            "mode": "ArtList",
+            "maxrecords": 250,
+            "timespan": _timespan(LOOKBACK_DAYS),
+            "format": "json",
+            "sort": "DateDesc",
+        },
+        timeout=45,
+        log_body=True,
+    )
+    if payload is None:
         return []
 
     articles: list[Article] = []
-    for item in payload.get("articles") or []:
-        url = canonicalize_url(item.get("url") or "")
+    for item in dict_items(payload.get("articles")):
+        url = url_field(item.get("url"))
         if not url:
             continue
-        domain = (item.get("domain") or "").strip() or "GDELT"
+        domain = text_field(item.get("domain")).strip() or "GDELT"
         articles.append(
             Article(
-                title=item.get("title") or "Untitled",
+                title=text_field(item.get("title")) or "Untitled",
                 url=url,
                 source=domain,
                 snippet="",
-                published=_normalize_seendate(item.get("seendate") or ""),
+                published=_normalize_seendate(text_field(item.get("seendate"))),
                 feed="GDELT",
             )
         )

@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import logging
 
-import requests
-
-from ..config import NEWS_API_ORG_KEY, QUERY, USER_AGENT
+from ..config import NEWS_API_ORG_KEY, QUERY
 from ..models import Article
-from ..normalize import canonicalize_url
+from ._http import dict_items, fetch_json, text_field, url_field
 
 logger = logging.getLogger(__name__)
 
@@ -21,36 +19,30 @@ def fetch_newsapi_articles() -> list[Article]:
         logger.info("NewsAPI skipped (no NEWS_API_ORG_KEY)")
         return []
 
-    try:
-        response = requests.get(
-            "https://newsapi.org/v2/top-headlines",
-            params={
-                "q": QUERY,
-                "pageSize": 100,
-                "apiKey": NEWS_API_ORG_KEY,
-            },
-            headers={"User-Agent": USER_AGENT},
-            timeout=30,
-        )
-        response.raise_for_status()
-        payload = response.json()
-    except (requests.RequestException, ValueError) as exc:
-        logger.warning("NewsAPI failed: %s", exc)
+    payload = fetch_json(
+        "NewsAPI",
+        "https://newsapi.org/v2/top-headlines",
+        params={"q": QUERY, "pageSize": 100},
+        # Header rather than query string, so the key stays out of URLs.
+        headers={"X-Api-Key": NEWS_API_ORG_KEY},
+    )
+    if payload is None:
         return []
 
     articles: list[Article] = []
-    for item in payload.get("articles") or []:
-        url = canonicalize_url(item.get("url") or "")
+    for item in dict_items(payload.get("articles")):
+        url = url_field(item.get("url"))
         if not url:
             continue
-        source = ((item.get("source") or {}).get("name")) or "NewsAPI"
+        outlet = item.get("source")
+        name = text_field(outlet.get("name")) if isinstance(outlet, dict) else ""
         articles.append(
             Article(
-                title=item.get("title") or "Untitled",
+                title=text_field(item.get("title")) or "Untitled",
                 url=url,
-                source=source,
-                snippet=item.get("description") or "",
-                published=item.get("publishedAt") or "",
+                source=name or "NewsAPI",
+                snippet=text_field(item.get("description")),
+                published=text_field(item.get("publishedAt")),
                 feed="NewsAPI",
             )
         )
