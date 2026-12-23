@@ -24,7 +24,7 @@ MIN_ATTEMPT_SECONDS = 5.0
 # GDELT allows one request every five seconds.
 _MIN_DELAY_SECONDS = {"GDELT": 6.0}
 # These have daily quotas, so their 429 normally lasts until tomorrow.
-_NO_429_RETRY = frozenset({"Guardian API", "NewsAPI"})
+_NO_429_RETRY = frozenset({"Guardian API", "NewsAPI", "NewsAPI.ai"})
 _TRANSIENT_ERRORS = (
     requests.ConnectionError,
     requests.Timeout,
