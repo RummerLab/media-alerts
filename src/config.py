@@ -54,7 +54,15 @@ RELEVANCE_PHRASES = (
 
 # These search the full article text, which we never see, so trust their matches.
 FULL_TEXT_SEARCH_FEEDS = frozenset(
-    {"Google News AU", "Google News US", "Google News UK", "GDELT", "Guardian API"}
+    {
+        "Google News AU",
+        "Google News US",
+        "Google News UK",
+        "GDELT",
+        "Guardian API",
+        "NewsAPI",
+        "NewsAPI.ai",
+    }
 )
 
 EXCLUDED_HOST_SUFFIXES = (
@@ -99,6 +107,7 @@ MAIL_CC = [
 
 GUARDIAN_API_KEY = os.environ.get("THE_GUARDIAN_API_KEY", "").strip()
 NEWS_API_ORG_KEY = os.environ.get("NEWS_API_ORG_KEY", "").strip()
+NEWSAPI_AI_KEY = os.environ.get("NEWSAPI_AI_KEY", "").strip()
 
 DIGEST_HOUR = _env_int("DIGEST_HOUR", 7, 0, 23)
 DIGEST_MINUTE = _env_int("DIGEST_MINUTE", 0, 0, 59)

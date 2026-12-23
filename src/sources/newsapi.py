@@ -10,10 +10,10 @@ logger = logging.getLogger(__name__)
 
 
 def fetch_newsapi_articles() -> list[Article]:
-    """Fetch matching items from NewsAPI.org free-tier `/v2/top-headlines`.
+    """Search NewsAPI.org `/v2/everything`, which matches titles and body text.
 
-    The Developer plan returns 426 on `/v2/everything`; top-headlines is the
-    free-compatible search surface (keyword match within current headlines).
+    `/v2/top-headlines` only covers current headlines and documents no OR or
+    quoted phrases. The free Developer plan is for development use only.
     """
     if not NEWS_API_ORG_KEY:
         logger.info("NewsAPI skipped (no NEWS_API_ORG_KEY)")
@@ -21,7 +21,7 @@ def fetch_newsapi_articles() -> list[Article]:
 
     payload = fetch_json(
         "NewsAPI",
-        "https://newsapi.org/v2/top-headlines",
+        "https://newsapi.org/v2/everything",
         params={"q": QUERY, "pageSize": 100},
         # Header rather than query string, so the key stays out of URLs.
         headers={"X-Api-Key": NEWS_API_ORG_KEY},

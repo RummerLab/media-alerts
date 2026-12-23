@@ -16,6 +16,7 @@ from .models import Article
 from .sources import (
     fetch_gdelt_articles,
     fetch_guardian_articles,
+    fetch_newsapi_ai_articles,
     fetch_newsapi_articles,
     fetch_rss_articles,
 )
@@ -55,6 +56,7 @@ def _fetch_all() -> list[Article]:
         fetch_gdelt_articles,
         fetch_guardian_articles,
         fetch_newsapi_articles,
+        fetch_newsapi_ai_articles,
     ):
         try:
             items.extend(fetch())

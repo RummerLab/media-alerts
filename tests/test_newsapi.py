@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 import requests
 
+from src.config import QUERY
 from src.sources.newsapi import fetch_newsapi_articles
 
 SECRET = "newsapi-secret-key"
@@ -13,7 +14,7 @@ def make_response(body: object, status: int = 200) -> requests.Response:
     response = requests.Response()
     response.status_code = status
     # What requests would put in an HTTPError message if the key were in the query.
-    response.url = f"https://newsapi.org/v2/top-headlines?apiKey={SECRET}"
+    response.url = f"https://newsapi.org/v2/everything?apiKey={SECRET}"
     response.encoding = "utf-8"
     response._content = json.dumps(body).encode()
     return response
@@ -25,7 +26,7 @@ def api_key(monkeypatch):
 
 
 @patch("requests.get")
-def test_newsapi_uses_top_headlines_endpoint(mock_get):
+def test_newsapi_searches_everything(mock_get):
     mock_get.return_value = make_response(
         {
             "status": "ok",
@@ -49,10 +50,12 @@ def test_newsapi_uses_top_headlines_endpoint(mock_get):
     assert article.snippet == "Lab research"
     assert article.published == "2026-08-12T01:00:00Z"
     assert article.feed == "NewsAPI"
-    assert mock_get.call_args.args[0] == "https://newsapi.org/v2/top-headlines"
+    assert mock_get.call_args.args[0] == "https://newsapi.org/v2/everything"
     params = mock_get.call_args.kwargs["params"]
     assert "from" not in params
     assert params["pageSize"] == 100
+    # Only /v2/everything documents quoted phrases and OR.
+    assert params["q"] == QUERY
     assert SECRET not in params.values()
     assert mock_get.call_args.kwargs["headers"]["X-Api-Key"] == SECRET
 
