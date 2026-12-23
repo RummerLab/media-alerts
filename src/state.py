@@ -58,15 +58,19 @@ def ensure_state_writable() -> None:
         raise RuntimeError(f"State directory {directory} is not writable: {exc}") from exc
 
 
-def save_seen(seen: set[str]) -> None:
-    """Write the seen keys. A failure is logged and the keys are retried next time."""
+def save_seen(seen: set[str]) -> bool:
+    """Write the seen keys and say whether that worked.
+
+    A failure is logged and the keys are retried next time.
+    """
     try:
         _write_atomic(Path(SEEN_PATH), json.dumps(sorted(seen), indent=2) + "\n")
     except OSError:
         _unsaved.update(seen)
         logger.exception("Could not save %s; will retry on the next run", SEEN_PATH)
-    else:
-        _unsaved.clear()
+        return False
+    _unsaved.clear()
+    return True
 
 
 def _write_atomic(path: Path, text: str) -> None:
