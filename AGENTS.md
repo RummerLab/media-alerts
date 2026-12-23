@@ -47,6 +47,8 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
+`pytest` also enforces a minimum coverage. Add `--no-cov` when running a single file.
+
 Add or update tests for code you change. Fix failures before finishing.
 
 ## Code quality
