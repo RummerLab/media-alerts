@@ -27,21 +27,36 @@ def _plain_body(articles: list[Article]) -> str:
         if article.snippet:
             lines.append(article.snippet)
         lines.append(article.url)
+        if article.also:
+            lines.append(f"Also covered by: {', '.join(map(_plain_outlet, article.also))}")
         lines.append("")
         lines.append("-" * 40)
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _html_title(article: Article) -> str:
-    title = escape(article.title)
+def _is_linkable(url: str) -> bool:
     try:
-        scheme = urlsplit(article.url).scheme
+        return urlsplit(url).scheme in {"http", "https"}
     except ValueError:
-        return title
-    if scheme not in {"http", "https"}:
-        return title
-    return f"<a href='{escape(article.url, quote=True)}'>{title}</a>"
+        return False
+
+
+def _plain_outlet(article: Article) -> str:
+    return f"{article.source} ({article.url})" if _is_linkable(article.url) else article.source
+
+
+def _html_link(url: str, text: str) -> str:
+    if not _is_linkable(url):
+        return escape(text)
+    return f"<a href='{escape(url, quote=True)}'>{escape(text)}</a>"
+
+
+def _html_also(article: Article) -> str:
+    if not article.also:
+        return ""
+    links = ", ".join(_html_link(other.url, other.source) for other in article.also)
+    return f"<p style='margin:8px 0 0 0;color:#666'>Also covered by: {links}</p>"
 
 
 def _html_body(articles: list[Article]) -> str:
@@ -51,11 +66,12 @@ def _html_body(articles: list[Article]) -> str:
         items.append(
             "<div style='margin:0 0 24px 0;padding:0 0 16px 0;border-bottom:1px solid #e0e0e0'>"
             f"<p style='margin:0 0 4px 0'><strong>"
-            f"{_html_title(article)}"
+            f"{_html_link(article.url, article.title)}"
             "</strong></p>"
             f"<p style='margin:0 0 8px 0;color:#666'>{escape(article.source)}"
             f" · {escape(article.feed)}</p>"
             f"{snippet}"
+            f"{_html_also(article)}"
             "</div>"
         )
     joined = "".join(items)

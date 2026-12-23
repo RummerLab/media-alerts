@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .config import DIGEST_HOUR, DIGEST_MINUTE, LOOKBACK_DAYS, RUN_ON_START
 from .emailer import send_digest
 from .filters import is_own_site, is_relevant
+from .grouping import group_stories
 from .models import Article
 from .sources import (
     fetch_gdelt_articles,
@@ -104,7 +105,7 @@ def run_once(*, require_saved: bool = False) -> int:
             )
         return 0
     ensure_state_writable()
-    send_digest(fresh)
+    send_digest(group_stories(fresh, articles, seen))
     saved = save_seen(mark_seen(articles, seen))
     if require_saved and not saved:
         raise RuntimeError(

@@ -4,6 +4,8 @@ Daily digest of news/media mentions of **Jodie Rummer**, **RummerLab**, **Physio
 
 Each morning it fetches targeted RSS/API sources, dedupes them, and emails new items to `athletesofthereef@gmail.com` in a Google Alerts-style message.
 
+A story run by several outlets appears once, with "Also covered by" links to the others. Headlines are only matched when they are the same words in the same order (ignoring case, punctuation and an outlet suffix; near matches need at least six words), so a reworded copy is listed separately.
+
 ## Talkwalker Alerts (use alongside this)
 
 **Search query**
