@@ -21,7 +21,7 @@ def _entry_datetime(entry: object) -> datetime | None:
         if parsed:
             try:
                 return datetime.fromtimestamp(mktime(parsed), tz=UTC)
-            except OverflowError, OSError, TypeError, ValueError:
+            except (OverflowError, OSError, TypeError, ValueError):
                 pass
     for attr in ("published", "updated"):
         value = getattr(entry, attr, None)
@@ -32,7 +32,7 @@ def _entry_datetime(entry: object) -> datetime | None:
             if stamp.tzinfo is None:
                 stamp = stamp.replace(tzinfo=UTC)
             return stamp.astimezone(UTC)
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             continue
     return None
 

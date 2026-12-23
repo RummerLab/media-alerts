@@ -11,7 +11,9 @@ testpaths = ["tests"]
 addopts = "-q --tb=short"
 
 [tool.ruff]
-target-version = "py315"
+# Raise to py315 once open branches are merged: from py314 the formatter
+# rewrites every multi-exception except clause.
+target-version = "py313"
 line-length = 100
 exclude = [".venv", ".git", "__pycache__", "data"]
 
