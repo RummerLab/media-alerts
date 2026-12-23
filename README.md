@@ -42,7 +42,6 @@ Own sites (`rummerlab.com`, `jodierummer.com`, `physioshark.org`) are dropped.
 4. Run:
 
 ```bash
-cp .env.example .env
 docker compose pull
 docker compose up -d --no-build
 ```
@@ -58,6 +57,8 @@ docker compose run --rm digest python -m src --dry-run
 
 Seen URLs are stored in `data/seen.json` so repeats are not emailed again.
 
+`DATA_DIR` (optional, default `data`) changes the folder that holds `seen.json`. It is mainly for running outside Docker; leave it unset with Compose, which only persists `./data`.
+
 The container runs as a non-root user (`APP_UID`/`APP_GID`, default `1000:1000`), and that user must be able to write `./data`. If your host user isn't 1000, set `APP_UID`/`APP_GID` in `.env` to the output of `id -u` / `id -g`. Images up to v0.0.2 ran as root, so an existing `data/` may be root-owned. Fix it once before upgrading:
 
 ```bash
@@ -66,9 +67,27 @@ sudo chown -R "${APP_UID:-1000}:${APP_GID:-1000}" data
 
 ## Local tests
 
+Create a virtual environment:
+
 ```bash
 python -m venv .venv
-.venv/Scripts/activate   # Windows
+```
+
+Activate it on macOS or Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+Or on Windows:
+
+```bash
+.venv/Scripts/activate
+```
+
+Then install, lint and test:
+
+```bash
 pip install -r requirements-dev.txt
 ruff check . --fix && ruff format .
 pytest
@@ -76,7 +95,7 @@ pytest
 
 ## Container releases and nightly dependency updates
 
-Production Compose pulls GHCR images with native ARM64 (Odroid) and AMD64 support. After merging this change and publishing the first release, run from the existing deployment directory:
+Production Compose pulls GHCR images with native ARM64 (Odroid) and AMD64 support. To deploy or upgrade, run from the existing deployment directory:
 
 ```bash
 git pull --ff-only
@@ -89,7 +108,7 @@ Keep the same Compose project name and existing volumes/bind mounts. Keep your `
 
 Set `IMAGE_TAG` in `.env` to a published `vMAJOR.MINOR.PATCH` tag to pin the digest image or roll back. Local builds use `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
-`docker-release.yml` publishes stable `v*` tag pushes, manual runs with an existing version tag, and calls from the nightly updater. It refreshes remote `main` (callers may still carry a pre-push SHA after an atomic tag push), checks that the release tag is on that tip, validates both native architectures without secrets or upstream services, publishes the GitHub release, then updates the multi-platform `latest` tag only if no newer stable release has been published. Rerunning an older release leaves `latest` unchanged. To publish manually, push an unused stable version tag on `main`, or rerun the Docker release workflow with that existing tag. The normal `GITHUB_TOKEN` needs contents/packages write permission; no PAT is required. Tag publication created by `GITHUB_TOKEN` does not trigger other workflows, so nightly calls the reusable release workflow explicitly.
+`docker-release.yml` publishes stable `v*` tag pushes, manual runs with an existing version tag, and calls from the nightly updater. It refreshes remote `main` (callers may still carry a pre-push SHA after an atomic tag push), checks that the tagged commit is part of `main` (its tip or an ancestor of it), validates both native architectures without secrets or upstream services, publishes the GitHub release, then updates the multi-platform `latest` tag only if no newer stable release has been published. Rerunning an older release leaves `latest` unchanged. To publish manually, push an unused stable version tag on `main`, or rerun the Docker release workflow with that existing tag. The normal `GITHUB_TOKEN` needs contents/packages write permission; no PAT is required. Tag publication created by `GITHUB_TOKEN` does not trigger other workflows, so nightly calls the reusable release workflow explicitly.
 
 Nightly updates run at 00:37 Australia/Brisbane. Python direct constraints live in `requirements.txt` and `requirements-dev.txt`; their generated `requirements.lock` and `requirements-dev.lock` pin the full graph with hashes. uv excludes versions uploaded in the last **three days** and keeps upgrades within each locked package's major (within its minor for 0.x), without downgrading. The age gate reduces exposure to newly compromised releases; it does not guarantee package safety.
 
