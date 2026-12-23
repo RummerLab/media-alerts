@@ -1,5 +1,4 @@
-# Dependabot & Snyk auto-merge with Python validation
-# Pinned (2026-08-14): checkout@v7.0.1 setup-python@v7.1.0 fetch-metadata@v3.1.0
+# Auto-merge Dependabot and Snyk updates once the full CI passes.
 
 name: Dependabot & Snyk auto-merge
 
@@ -17,11 +16,18 @@ jobs:
   classify:
     name: Classify bot PR
     runs-on: ubuntu-latest
+    # The author cannot be spoofed; the actor also excludes pushes by other people.
     if: >
       github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       (
-        github.actor == 'dependabot[bot]' ||
         (
+          github.actor == 'dependabot[bot]' &&
+          github.event.pull_request.user.login == 'dependabot[bot]'
+        ) ||
+        (
+          github.actor == 'snyk-io[bot]' &&
+          github.event.pull_request.user.login == 'snyk-io[bot]' &&
           contains(github.event.pull_request.head.ref, 'snyk-fix-') &&
           startsWith(github.event.pull_request.title, '[Snyk]')
         )
@@ -30,27 +36,22 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      kind: ${{ steps.bot.outputs.kind }}
       eligible_update: ${{ steps.gate.outputs.eligible_update }}
     steps:
       - name: Classify bot source
         id: bot
         env:
-          ACTOR: ${{ github.actor }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
-          if [ "$ACTOR" = "dependabot[bot]" ]; then
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
             echo "kind=dependabot" >> "$GITHUB_OUTPUT"
-          elif [[ "$HEAD_REF" == *snyk-fix-* ]] && [[ "$TITLE" == \[Snyk\]* ]]; then
-            echo "kind=snyk" >> "$GITHUB_OUTPUT"
           else
-            echo "Ineligible actor/branch/title" >&2
-            exit 1
+            echo "kind=snyk" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Confirm dependency-manifest / lockfile-only changes
+        id: files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ github.repository_owner }}
@@ -63,118 +64,79 @@ jobs:
             echo "Empty file list; refusing" >&2
             exit 1
           fi
+          ok=true
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             base="$(basename "$f")"
             case "$base" in
               package.json|package-lock.json|npm-shrinkwrap.json|yarn.lock|pnpm-lock.yaml|bun.lock|bun.lockb) ;;
-              requirements.txt|requirements-dev.txt|Pipfile|Pipfile.lock|poetry.lock|pyproject.toml|uv.lock|constraints.txt) ;;
+              requirements.txt|requirements-dev.txt|requirements.lock|requirements-dev.lock) ;;
+              Pipfile|Pipfile.lock|poetry.lock|pyproject.toml|uv.lock|constraints.txt) ;;
               renovate.json|renovate.json5|dependabot.yml) ;;
-              *)
-                echo "Non-dependency path changed: $f" >&2
-                exit 1
-                ;;
+              *) ok=false ;;
             esac
             case "$f" in
-              .github/workflows/*|.github/actions/*|**/action.yml|**/action.yaml)
-                echo "Workflow/action path changed: $f" >&2
-                exit 1
-                ;;
+              .github/workflows/*|.github/actions/*|**/action.yml|**/action.yaml) ok=false ;;
             esac
           done <<< "$files"
+          if [ "$ok" = false ]; then
+            echo "::notice::Not auto-merging: the PR changes files other than dependency manifests."
+          fi
+          echo "ok=${ok}" >> "$GITHUB_OUTPUT"
 
       - name: Dependabot metadata
-        if: steps.bot.outputs.kind == 'dependabot'
+        if: steps.bot.outputs.kind == 'dependabot' && steps.files.outputs.ok == 'true'
         id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Gate update type (Dependabot)
-        id: gate_dependabot
-        if: steps.bot.outputs.kind == 'dependabot'
-        env:
-          DEP_NAMES: ${{ steps.metadata.outputs.dependency-names }}
-          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
-        run: |
-          set -euo pipefail
-          echo "dependency-names=${DEP_NAMES}"
-          echo "update-type=${UPDATE_TYPE}"
-          if printf '%s' "$DEP_NAMES" | grep -Eiq '(^|,)github/gh-aw-actions(/|$)'; then
-            echo "Skipping github/gh-aw-actions (managed by gh aw compile)." >&2
-            echo "eligible_update=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          case "$UPDATE_TYPE" in
-            version-update:semver-patch|version-update:semver-minor)
-              echo "eligible_update=true" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Major/unknown update; not eligible for auto-merge." >&2
-              echo "eligible_update=false" >> "$GITHUB_OUTPUT"
-              ;;
-          esac
-
-      - name: Gate update type (Snyk)
-        id: gate_snyk
-        if: steps.bot.outputs.kind == 'snyk'
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          set -euo pipefail
-          if echo "$TITLE" | grep -Eiq 'from[[:space:]]+v?[0-9]+\.[0-9]+\.[0-9]+[[:space:]]+to[[:space:]]+v?[0-9]+\.[0-9]+\.[0-9]+'; then
-            from="$(echo "$TITLE" | sed -E 's/.*[Ff]rom[[:space:]]+v?([0-9]+)\.[0-9]+\.[0-9]+[[:space:]]+[Tt]o[[:space:]]+v?[0-9]+\.[0-9]+\.[0-9]+.*/\1/')"
-            to="$(echo "$TITLE" | sed -E 's/.*[Ff]rom[[:space:]]+v?[0-9]+\.[0-9]+\.[0-9]+[[:space:]]+[Tt]o[[:space:]]+v?([0-9]+)\.[0-9]+\.[0-9]+.*/\1/')"
-            if [ "$to" -gt "$from" ]; then
-              echo "eligible_update=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "eligible_update=true" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            echo "Could not parse Snyk semver pair; refusing auto-merge." >&2
-            echo "eligible_update=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Export eligibility
+      # Every dependency must be a patch or minor bump; a 0.x minor can break too.
+      - name: Gate update type
         id: gate
+        if: steps.files.outputs.ok == 'true'
         env:
-          DEP_ELIGIBLE: ${{ steps.gate_dependabot.outputs.eligible_update }}
-          SNYK_ELIGIBLE: ${{ steps.gate_snyk.outputs.eligible_update }}
+          KIND: ${{ steps.bot.outputs.kind }}
+          TITLE: ${{ github.event.pull_request.title }}
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
         run: |
           set -euo pipefail
-          val="${DEP_ELIGIBLE:-}"
-          if [ -z "$val" ]; then
-            val="${SNYK_ELIGIBLE:-false}"
+          if [ "$KIND" = snyk ]; then
+            UPDATES="$(jq -cn --arg title "$TITLE" '[$title
+              | capture("from +v?(?<prevVersion>[0-9]+\\.[0-9]+\\.[0-9]+) +to +v?(?<newVersion>[0-9]+\\.[0-9]+\\.[0-9]+)"; "i")
+              + {updateType: "version-update:semver-patch"}]')"
           fi
-          echo "eligible_update=${val}" >> "$GITHUB_OUTPUT"
+          # Dependabot reports a range as e.g. "0.18,>=0.17.3": compare the floor.
+          rule='
+            def release:
+              (. // "" | ([capture(">= *v?(?<v>[0-9.]+)").v][0]) // .)
+              | if test("^v?[0-9]+([.][0-9]+)*$")
+                then ltrimstr("v") | split(".") | map(tonumber)
+                else null end;
+            length > 0 and all(.[];
+              (.prevVersion | release) as $old
+              | (.newVersion | release) as $new
+              | (.updateType == "version-update:semver-patch"
+                  or .updateType == "version-update:semver-minor")
+                and $old != null and $new != null
+                and $old[0] == $new[0]
+                and ($old[0] > 0 or ($old[1] != null and $old[1] == $new[1])))'
+          if printf '%s' "${UPDATES:-[]}" | jq -e "$rule" > /dev/null; then
+            echo "eligible_update=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not auto-merging: major, 0.x minor or unrecognised version change."
+          fi
 
+  # Runs PR code, so it only ever gets a read token.
   validate:
     name: Validate dependency update
     needs: classify
     if: needs.classify.outputs.eligible_update == 'true'
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    steps:
-      - name: Checkout PR commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-          cache: pip
-
-      - name: Install dependencies
-        run: pip install -r requirements-dev.txt
-
-      - name: Ruff
-        run: ruff check .
-      - name: Test
-        run: pytest -q
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
 
   auto-merge:
     name: Enable auto-merge
@@ -193,10 +155,20 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.event.repository.name }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          pr_json="$(gh api "repos/${OWNER}/${REPO}/pulls/${PR}")"
-          mergeable="$(printf '%s' "$pr_json" | jq -r '.mergeable')"
+          # GitHub computes mergeability lazily; until then gh cannot choose correctly.
+          for _ in 1 2 3 4 5; do
+            pr_json="$(gh api "repos/${OWNER}/${REPO}/pulls/${PR}")"
+            mergeable="$(printf '%s' "$pr_json" | jq -r '.mergeable')"
+            [ "$mergeable" != "null" ] && break
+            sleep 5
+          done
+          if [ "$(printf '%s' "$pr_json" | jq -r '.head.sha')" != "$HEAD_SHA" ]; then
+            echo "::notice::Not auto-merging: the PR head changed after it was tested."
+            exit 0
+          fi
           if [ "$mergeable" = "false" ]; then
             echo "PR not mergeable; skipping auto-merge enablement." >&2
             exit 0
@@ -209,12 +181,13 @@ jobs:
           fi
           echo "proceed=true" >> "$GITHUB_ENV"
 
-      - name: Enable auto-merge (squash; wait for required checks)
+      # With required checks pending, --auto waits for them; otherwise gh merges now.
+      - name: Merge the tested commit (squash)
         if: env.proceed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          gh pr merge --auto --squash "$PR_URL"
-          echo "Auto-merge enabled. GitHub will merge only after all required checks pass."
+          gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"

@@ -28,12 +28,3 @@ updates:
     groups:
       minor-and-patch:
         update-types: ['minor', 'patch']
-
-  - package-ecosystem: 'docker-compose'
-    directory: '/'
-    schedule:
-      interval: 'monthly'
-    target-branch: 'main'
-    groups:
-      minor-and-patch:
-        update-types: ['minor', 'patch']
