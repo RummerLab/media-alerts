@@ -2,15 +2,32 @@
 
 import argparse
 import json
+import operator
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 PIN = re.compile(r"^([\w.-]+)==([^\s;]+)(?:\s*;\s*(.*?))?\s*(?:\\)?$")
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)$")
+REQUIREMENT = re.compile(r"([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*([^;]*?)\s*(?:;\s*(.+))?")
+CLAUSE = re.compile(r"(~=|==|!=|>=|<=|>|<)\s*v?(\d+(?:\.\d+)*)(\.\*)?")
+COMPARE = {
+    "==": operator.eq,
+    "!=": operator.ne,
+    ">=": operator.ge,
+    "<=": operator.le,
+    ">": operator.gt,
+    "<": operator.lt,
+}
+
+
+def normalise(name: str) -> str:
+    """Spell a package name the way locks and requirement files can be compared."""
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 def lock_graph(content: str) -> frozenset:
@@ -20,37 +37,66 @@ def lock_graph(content: str) -> frozenset:
         match = PIN.fullmatch(line.rstrip(" \\"))
         if match:
             name, version, marker = match.groups()
-            graph.add((re.sub(r"[-_.]+", "-", name).lower(), version, marker or ""))
+            graph.add((normalise(name), version, marker or ""))
     return frozenset(graph)
 
 
-def upgrade_constraints(content: str) -> str:
-    """Keep upgrades in the current major (minor for 0.x), without downgrades."""
+def requirements(path: Path):
+    """Yield (name, specifier, marker) for each direct requirement, following -r."""
+    for line in path.read_text().splitlines():
+        line = re.sub(r"(^|\s)#.*", "", line).strip()
+        if not line:
+            continue
+        if include := re.fullmatch(r"(?:-r|--requirement)[\s=]*(\S+)", line):
+            yield from requirements(path.parent / include[1])
+        elif match := REQUIREMENT.fullmatch(line):
+            name, specifier, marker = match.groups()
+            yield normalise(name), specifier, marker or ""
+        else:
+            raise ValueError(f"Unsupported line in {path.name}: {line}")
+
+
+def admits(specifier: str, version: str) -> bool:
+    """Say whether a version range includes a locked release (stdlib only)."""
+    locked = tuple(map(int, re.match(r"\d+(?:\.\d+)*", version)[0].split(".")))
+    result = True
+    for clause in filter(None, (part.strip() for part in specifier.split(","))):
+        match = CLAUSE.fullmatch(clause)
+        if match is None or (match[3] and match[1] not in ("==", "!=")):
+            raise ValueError(f"Unsupported version clause: {clause}")
+        symbol, bound, wildcard = match.groups()
+        target = tuple(map(int, bound.split(".")))
+        width = max(len(locked), len(target))
+        current = locked + (0,) * (width - len(locked))
+        floor = target + (0,) * (width - len(target))
+        if wildcard:
+            matches = COMPARE[symbol](current[: len(target)], target)
+        elif symbol == "~=":
+            matches = current >= floor and current[: len(target) - 1] == target[:-1]
+        else:
+            matches = COMPARE[symbol](current, floor)
+        result = result and matches
+    return result
+
+
+def upgrade_constraints(content: str, direct=()) -> str:
+    """Keep upgrades in the current major (minor for 0.x), without downgrades.
+
+    A direct range that no longer includes the locked version was changed on
+    purpose, so only the range itself bounds that package.
+    """
     lines = []
     for name, version, marker in sorted(lock_graph(content)):
         public = version.split("+")[0]
         numbers = public.split(".")
         major = int(numbers[0])
         minor = int(numbers[1]) if len(numbers) > 1 else 0
-        ceiling = str(major + 1) if major else f"0.{minor + 1}"
+        bounds = f">={public}"
+        if all(admits(spec, public) for required, spec, _ in direct if required == name):
+            bounds += f",<{major + 1}" if major else f",<0.{minor + 1}"
         suffix = f" ; {marker}" if marker else ""
-        lines.append(f"{name}>={public},<{ceiling}{suffix}")
+        lines.append(f"{name}{bounds}{suffix}")
     return "\n".join(lines) + "\n"
-
-
-def frontend_graph(projects: list) -> frozenset:
-    """Include production transitives; omit dev and untracked node_modules."""
-    graph = set()
-
-    def visit(node):
-        for group in ("dependencies", "optionalDependencies"):
-            for name, dependency in node.get(group, {}).items():
-                graph.add((name, dependency["version"]))
-                visit(dependency)
-
-    for project in projects:
-        visit(project)
-    return frozenset(graph)
 
 
 def next_version(project_version: str, tags: list[str]) -> str:
@@ -118,30 +164,10 @@ def output(**values):
 
 
 def update(root: Path) -> None:
-    """Upgrade bounded Python/npm graphs using the three-day quarantine."""
+    """Upgrade bounded Python graphs using the three-day quarantine."""
     policy = json.loads((root / ".github/dependency-policy.json").read_text())
     files = ["requirements.lock", "requirements-dev.lock"]
-    frontend = root / "webapp/frontend"
-    if frontend.is_dir():
-        files += ["webapp/frontend/package.json", "webapp/frontend/pnpm-lock.yaml"]
     before = {name: (root / name).read_text() for name in files}
-    old_frontend = frozenset()
-    if frontend.is_dir():
-        old_frontend = frontend_graph(
-            json.loads(
-                run(
-                    "pnpm",
-                    "list",
-                    "--prod",
-                    "--lockfile-only",
-                    "--depth",
-                    "Infinity",
-                    "--json",
-                    cwd=frontend,
-                    capture=True,
-                )
-            )
-        )
 
     # A single cutoff applies to all packages selected in this run, including
     # build dependencies resolved by uv; production installs consume the locks.
@@ -151,7 +177,8 @@ def update(root: Path) -> None:
             ("requirements-dev.lock", "requirements-dev.txt"),
         ):
             constraints = Path(temp) / name
-            constraints.write_text(upgrade_constraints(before[name]))
+            direct = list(requirements(root / source))
+            constraints.write_text(upgrade_constraints(before[name], direct))
             command = [
                 "uv",
                 "pip",
@@ -176,35 +203,40 @@ def update(root: Path) -> None:
             ]
             if name == "requirements-dev.lock":
                 command += ["--constraint", "requirements.lock"]
-            if policy.get("torch_backend"):
-                command += ["--torch-backend", policy["torch_backend"]]
             run(*command, cwd=root)
 
-    new_frontend = old_frontend
-    if frontend.is_dir():
-        run("pnpm", "update", "--depth", "Infinity", "--ignore-scripts", cwd=frontend)
-        new_frontend = frontend_graph(
-            json.loads(
-                run(
-                    "pnpm",
-                    "list",
-                    "--prod",
-                    "--lockfile-only",
-                    "--depth",
-                    "Infinity",
-                    "--json",
-                    cwd=frontend,
-                    capture=True,
-                )
-            )
-        )
     changed = any((root / name).read_text() != content for name, content in before.items())
-    release = (
-        lock_graph(before["requirements.lock"])
-        != lock_graph((root / "requirements.lock").read_text())
-        or new_frontend != old_frontend
+    release = lock_graph(before["requirements.lock"]) != lock_graph(
+        (root / "requirements.lock").read_text()
     )
     output(changed=changed, release=release)
+
+
+def check(root: Path) -> None:
+    """Fail when a lock no longer satisfies the requirements it was built from."""
+    # Imported here: the other commands run before anything is installed.
+    from packaging.markers import Marker
+    from packaging.specifiers import SpecifierSet
+
+    def applies(marker):
+        return not marker or Marker(marker).evaluate()
+
+    problems = []
+    for stem in ("requirements", "requirements-dev"):
+        content = (root / f"{stem}.lock").read_text()
+        pins = {name: version for name, version, marker in lock_graph(content) if applies(marker)}
+        for name, specifier, marker in requirements(root / f"{stem}.txt"):
+            if not applies(marker):
+                continue
+            if name not in pins:
+                problems.append(f"{stem}.lock is missing {name}")
+            elif not SpecifierSet(specifier).contains(pins[name], prereleases=True):
+                problems.append(
+                    f"{stem}.lock has {name}=={pins[name]}, but {stem}.txt requires {specifier}"
+                )
+    if problems:
+        hint = "Re-lock with: python scripts/dependency_release.py update"
+        sys.exit("\n".join([*problems, hint]))
 
 
 def bump(root: Path) -> None:
@@ -222,9 +254,9 @@ def bump(root: Path) -> None:
 
 
 def main() -> None:
-    """Run from the repository root: update, or bump after validation."""
+    """Run from the repository root: update, check, or bump after validation."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("update", "bump", "latest"))
+    parser.add_argument("command", choices=("update", "check", "bump", "latest"))
     parser.add_argument("--tag", help="Stable release tag to consider for latest")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
@@ -233,7 +265,7 @@ def main() -> None:
             parser.error("latest requires --tag")
         latest(root, args.tag)
     else:
-        (update if args.command == "update" else bump)(root)
+        {"update": update, "check": check, "bump": bump}[args.command](root)
 
 
 if __name__ == "__main__":
