@@ -21,6 +21,7 @@ _APP_NAMES = {
     "SCRAPER_API_KEY",
     "LOOKBACK_DAYS",
     "RUN_ON_START",
+    "ALERT_TO",
     "DATA_DIR",
     "TZ",
 }

@@ -9,5 +9,9 @@ __pycache__/
 data/seen.json
 data/seen.json.corrupt-*
 data/.seen.json.*.tmp
+data/health.json
+data/.health.json.*.tmp
+data/heartbeat
+data/.heartbeat.*.tmp
 data/*.sqlite
 *.log

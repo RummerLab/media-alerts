@@ -15,6 +15,17 @@ services:
     volumes:
       - ./data:/app/data
     restart: unless-stopped
+    healthcheck:
+      # Skipped, not failed, by images pinned from before src.healthcheck existed.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import importlib.util as u, runpy; u.find_spec('src.healthcheck') and runpy.run_module('src.healthcheck', run_name='__main__')"
+      interval: 5m
+      timeout: 30s
+      retries: 3
+      start_period: 1m
     init: true
     # Lets a running digest finish on SIGTERM instead of being killed mid-send.
     stop_grace_period: 2m
