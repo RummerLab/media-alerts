@@ -29,6 +29,7 @@ from .state import (
     save_seen,
     unseen_articles,
 )
+from .stories import group_stories
 
 logging.basicConfig(
     level=logging.INFO,
@@ -110,7 +111,7 @@ def run_once(*, require_saved: bool = False) -> int:
             )
         return 0
     ensure_state_writable()
-    send_digest(fresh)
+    send_digest(group_stories(fresh, articles, seen))
     saved = save_seen(mark_seen(articles, seen))
     if require_saved and not saved:
         raise RuntimeError(
