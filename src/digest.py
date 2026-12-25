@@ -6,9 +6,10 @@ import os
 import signal
 import time
 import traceback
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import history
 from .config import DIGEST_HOUR, DIGEST_MINUTE, LOOKBACK_DAYS, RUN_ON_START
 from .emailer import send_digest
 from .filters import is_own_site, is_relevant
@@ -113,6 +114,7 @@ def run_once(*, require_saved: bool = False) -> int:
     ensure_state_writable()
     send_digest(group_stories(fresh, articles, seen))
     saved = save_seen(mark_seen(articles, seen))
+    history.record_sent(fresh, articles, seen)
     if require_saved and not saved:
         raise RuntimeError(
             f"{len(fresh)} new item(s) were emailed but not saved; the next run will send them again"
@@ -184,7 +186,27 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Fetch and print new items without sending email",
     )
+    mode.add_argument("--export", choices=("csv", "json"), help="Print the mention history")
+    mode.add_argument(
+        "--summary", choices=("month", "year"), help="Print mentions per outlet as CSV"
+    )
+    for name, help_text in (("--since", "first"), ("--until", "last")):
+        parser.add_argument(
+            name,
+            type=date.fromisoformat,
+            metavar="YYYY-MM-DD",
+            help=f"With --export or --summary: the {help_text} day to include",
+        )
     args = parser.parse_args(argv)
+
+    if args.export:
+        history.export(args.export, args.since, args.until)
+        return 0
+    if args.summary:
+        history.summarise(args.summary, args.since, args.until)
+        return 0
+    if args.since or args.until:
+        parser.error("--since and --until need --export or --summary")
 
     if args.dry_run:
         articles = unseen_articles(collect_articles(), load_seen())
