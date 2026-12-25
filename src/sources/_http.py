@@ -7,11 +7,14 @@ import logging
 import requests
 
 from ..config import USER_AGENT
+from ..health import reports_outcome
 from ..normalize import canonicalize_url
+from ._retry import with_retries
 
 logger = logging.getLogger(__name__)
 
 
+@reports_outcome
 def fetch_json(
     name: str,
     url: str,
@@ -27,15 +30,18 @@ def fetch_json(
     Only set log_body for requests that send no key, as APIs may echo it back.
     """
     try:
-        response = requests.get(
-            url,
-            params=params,
-            headers={"User-Agent": USER_AGENT, **(headers or {})},
+        response = with_retries(
+            name,
+            lambda seconds: requests.get(
+                url,
+                params=params,
+                headers={"User-Agent": USER_AGENT, **(headers or {})},
+                timeout=seconds,
+            ),
             timeout=timeout,
         )
-        response.raise_for_status()
-    except requests.HTTPError:
-        logger.warning("%s failed: HTTP %s", name, response.status_code)
+    except requests.HTTPError as exc:
+        logger.warning("%s failed: HTTP %s", name, exc.response.status_code)
         return None
     except (requests.RequestException, ValueError) as exc:
         logger.warning("%s failed: %s", name, type(exc).__name__)

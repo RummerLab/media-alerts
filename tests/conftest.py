@@ -21,6 +21,7 @@ _APP_NAMES = {
     "SCRAPER_API_KEY",
     "LOOKBACK_DAYS",
     "RUN_ON_START",
+    "ALERT_TO",
     "DATA_DIR",
     "TZ",
 }
@@ -48,6 +49,13 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", _refuse_network)
     # Patching connect (SMTP_SSL inherits it) leaves both classes usable as mock specs.
     monkeypatch.setattr(smtplib.SMTP, "connect", _refuse_smtp)
+
+    # Failed fetches are retried: never really wait, and give each test a full budget.
+    from src.sources import _retry
+
+    monkeypatch.setattr(_retry, "_sleep", lambda seconds: None)
+    monkeypatch.setattr(_retry, "_stopping", False)
+    monkeypatch.setattr(_retry, "_run_spent", 0.0)
 
     import src.state  # noqa: F401  (loads config and state so they can be redirected)
 

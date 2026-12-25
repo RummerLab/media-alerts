@@ -111,6 +111,7 @@ def main():
             wait_until_sleeping(container)
             check = ["python", "-c", WRITE_CHECK, "/app/data", "/tmp", "--", "/", "/app/src"]
             docker("exec", container, *check)
+            docker("exec", container, "python", "-m", "src.healthcheck")
 
             started = time.monotonic()
             docker(*compose, "stop")

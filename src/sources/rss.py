@@ -10,8 +10,10 @@ import feedparser
 import requests
 
 from ..config import RSS_FEEDS, USER_AGENT
+from ..health import record_outcome
 from ..models import Article
 from ..normalize import canonicalize_url
+from ._retry import with_retries
 from ._text import plain_text
 
 logger = logging.getLogger(__name__)
@@ -102,23 +104,26 @@ def _to_article(entry: object, feed: str, trusted: bool) -> Article | None:
 
 
 def fetch_feed(name: str, url: str, trusted: bool = False) -> list[Article]:
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
+    }
     try:
-        response = requests.get(
-            url,
-            headers={
-                "User-Agent": USER_AGENT,
-                "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
-            },
+        response = with_retries(
+            name,
+            lambda seconds: requests.get(url, headers=headers, timeout=seconds),
             timeout=30,
         )
-        response.raise_for_status()
     except requests.RequestException as exc:
         logger.warning("RSS fetch failed for %s: %s", name, exc)
+        record_outcome(name, False)
         return []
 
     parsed = feedparser.parse(response.content)
     if not parsed.get("version"):
         logger.warning("RSS response for %s is not a recognised feed", name)
+    # A block or consent page is served as a success but is not a feed.
+    record_outcome(name, bool(parsed.get("version") or parsed.entries))
     articles: list[Article] = []
     for entry in parsed.entries:
         try:

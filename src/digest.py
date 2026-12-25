@@ -6,12 +6,15 @@ import os
 import signal
 import time
 import traceback
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import history
 from .config import DIGEST_HOUR, DIGEST_MINUTE, LOOKBACK_DAYS, RUN_ON_START
 from .emailer import send_digest
 from .filters import is_own_site, is_relevant
+from .health import finish_run, record_items
+from .healthcheck import beat
 from .models import Article
 from .sources import (
     fetch_gdelt_articles,
@@ -20,6 +23,7 @@ from .sources import (
     fetch_newsapi_articles,
     fetch_rss_articles,
 )
+from .sources._retry import start_run, stop_retrying
 from .state import (
     ensure_state_writable,
     load_seen,
@@ -27,6 +31,7 @@ from .state import (
     save_seen,
     unseen_articles,
 )
+from .stories import group_stories
 
 logging.basicConfig(
     level=logging.INFO,
@@ -68,10 +73,12 @@ def _fetch_all() -> list[Article]:
                 type(error).__name__,
                 "".join(traceback.format_tb(error.__traceback__)),
             )
+    record_items(items)
     return items
 
 
 def collect_articles() -> list[Article]:
+    start_run()
     items = _fetch_all()
     cutoff = datetime.now(UTC) - timedelta(days=LOOKBACK_DAYS)
     kept: list[Article] = []
@@ -94,6 +101,7 @@ def run_once(*, require_saved: bool = False) -> int:
     because it retries with the keys it still holds in memory.
     """
     articles = collect_articles()
+    finish_run()
     seen = load_seen(set_aside_corrupt=True)
     fresh = unseen_articles(articles, seen)
     logger.info("Fetched %s relevant items, %s new", len(articles), len(fresh))
@@ -106,8 +114,9 @@ def run_once(*, require_saved: bool = False) -> int:
             )
         return 0
     ensure_state_writable()
-    send_digest(fresh)
+    send_digest(group_stories(fresh, articles, seen))
     saved = save_seen(mark_seen(articles, seen))
+    history.record_sent(fresh, articles, seen)
     if require_saved and not saved:
         raise RuntimeError(
             f"{len(fresh)} new item(s) were emailed but not saved; the next run will send them again"
@@ -147,11 +156,14 @@ def run_schedule() -> int:
     def stop(signum, frame) -> None:
         nonlocal stopping
         stopping = True
+        # A retry wait must not outlast the container's stop grace period.
+        stop_retrying()
         # Exit at once only when idle, so an email being sent is never cut off.
         if sleeping:
             raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, stop)
+    beat(0)
     if RUN_ON_START:
         _run_guarded()
     while True:
@@ -159,6 +171,7 @@ def run_schedule() -> int:
         if stopping:
             return 0
         wait = _seconds_until_next_run()
+        beat(wait)
         logger.info("Sleeping %.0f seconds until next digest", wait)
         time.sleep(wait)
         sleeping = False
@@ -175,7 +188,27 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Fetch and print new items without sending email",
     )
+    mode.add_argument("--export", choices=("csv", "json"), help="Print the mention history")
+    mode.add_argument(
+        "--summary", choices=("month", "year"), help="Print mentions per outlet as CSV"
+    )
+    for name, help_text in (("--since", "first"), ("--until", "last")):
+        parser.add_argument(
+            name,
+            type=date.fromisoformat,
+            metavar="YYYY-MM-DD",
+            help=f"With --export or --summary: the {help_text} day to include",
+        )
     args = parser.parse_args(argv)
+
+    if args.export:
+        history.export(args.export, args.since, args.until)
+        return 0
+    if args.summary:
+        history.summarise(args.summary, args.since, args.until)
+        return 0
+    if args.since or args.until:
+        parser.error("--since and --until need --export or --summary")
 
     if args.dry_run:
         articles = unseen_articles(collect_articles(), load_seen())

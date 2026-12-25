@@ -4,6 +4,8 @@ Daily digest of news/media mentions of **Jodie Rummer**, **RummerLab**, **Physio
 
 Each morning it fetches targeted RSS/API sources, dedupes them, and emails new items to `athletesofthereef@gmail.com` in a Google Alerts-style message.
 
+A story run by several outlets appears once, with "Also covered by" links to the others. Headlines are only matched when they are the same words in the same order (ignoring case, punctuation and an outlet suffix; near matches need at least six words), so a reworded copy is listed separately.
+
 ## Talkwalker Alerts (use alongside this)
 
 **Search query**
@@ -58,6 +60,10 @@ docker compose run --rm digest python -m src --dry-run
 
 Seen URLs are stored in `data/seen.json` so repeats are not emailed again.
 
+A source that fails on 3 days' runs in a row, or a week with nothing at all from any source, sends a short warning to `ALERT_TO` (default: `MAIL_TO`, without `MAIL_CC`), with a monthly reminder while it lasts and a note when it recovers. The record is kept in `data/health.json`. Dry runs neither record nor send.
+
+The scheduler also writes `data/heartbeat`, which the Compose healthcheck reads: the container shows as unhealthy if a run hangs for over 2 hours or a scheduled run is that overdue. Failed sends do not count. Docker only reports this: neither it, plain `docker run` nor Watchtower restarts an unhealthy container, so check `docker compose ps`.
+
 `DATA_DIR` (optional, default `data`) changes the folder that holds `seen.json`. It is mainly for running outside Docker; leave it unset with Compose, which only persists `./data`.
 
 The container runs as a non-root user (`APP_UID`/`APP_GID`, default `1000:1000`), and that user must be able to write `./data`. If your host user isn't 1000, set `APP_UID`/`APP_GID` in `.env` to the output of `id -u` / `id -g`. Images up to v0.0.2 ran as root, so an existing `data/` may be root-owned. Fix it once before upgrading:
@@ -65,6 +71,19 @@ The container runs as a non-root user (`APP_UID`/`APP_GID`, default `1000:1000`)
 ```bash
 sudo chown -R "${APP_UID:-1000}:${APP_GID:-1000}" data
 ```
+
+## Mention history
+
+Each item that is emailed, plus any other outlet's copy of the same headline found in that run, is recorded in `data/mentions.jsonl` (title, outlet, URL, published date, feed and first-seen date; no article text). History starts from the upgrade that added it: items emailed earlier are not in it.
+
+```bash
+docker compose run --rm digest python -m src --export csv
+docker compose run --rm -T digest python -m src --export csv > mentions.csv
+docker compose run --rm digest python -m src --export json --since 2026-01-01 --until 2026-12-31
+docker compose run --rm digest python -m src --summary month   # or year; mentions per outlet
+```
+
+Use `-T` when redirecting to a file, so log messages stay out of it. `--since` and `--until` go by the publication date, or the first-seen date if a feed gave none. CSV values that a spreadsheet could read as a formula get a leading `'`.
 
 ## Local tests
 
