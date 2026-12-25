@@ -1,6 +1,6 @@
 [project]
 name = "media-alerts"
-version = "0.0.11"
+version = "0.0.12"
 description = "Daily RummerLab media mention digest"
 readme = "README.md"
 requires-python = ">=3.15"
