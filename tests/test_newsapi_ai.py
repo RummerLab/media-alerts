@@ -51,6 +51,7 @@ def test_sends_one_request_with_the_documented_parameters(mock_get):
     assert mock_get.call_args.kwargs["params"] == {
         "keyword": [
             "Jodie Rummer",
+            "Jodie L. Rummer",
             "RummerLab",
             "Rummer Lab",
             "Physioshark",
