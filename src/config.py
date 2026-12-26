@@ -7,6 +7,8 @@ load_dotenv()
 
 SEARCH_PHRASES = (
     '"Jodie Rummer"',
+    # Her byline. Searches for the name without the initial miss it.
+    '"Jodie L. Rummer"',
     "RummerLab",
     '"Rummer Lab"',
     "Physioshark",

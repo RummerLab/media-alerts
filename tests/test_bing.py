@@ -8,7 +8,14 @@ from src import config, digest
 from src.sources import rss
 from src.state import unseen_articles
 
-PHRASES = ['"Jodie Rummer"', "RummerLab", '"Rummer Lab"', "Physioshark", '"Athletes of the Reef"']
+PHRASES = [
+    '"Jodie Rummer"',
+    '"Jodie L. Rummer"',
+    "RummerLab",
+    '"Rummer Lab"',
+    "Physioshark",
+    '"Athletes of the Reef"',
+]
 
 
 class _Response:
@@ -49,7 +56,7 @@ def bing(monkeypatch):
 def test_query_is_built_from_the_phrases():
     assert list(config.SEARCH_PHRASES) == PHRASES
     assert config.QUERY == (
-        '"Jodie Rummer" OR RummerLab OR "Rummer Lab" OR Physioshark OR "Athletes of the Reef"'
+        '"Jodie Rummer" OR "Jodie L. Rummer" OR RummerLab OR "Rummer Lab" OR Physioshark OR "Athletes of the Reef"'
     )
 
 
