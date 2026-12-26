@@ -48,13 +48,14 @@ def _article(title: str = "Warmer oceans affect baby sharks", **kwargs: str) -> 
 
 
 @pytest.mark.parametrize(
-    "feed", ["Google News AU", "Google News US", "Google News UK", "GDELT", "Guardian API"]
+    "feed",
+    ["Google News AU", "Google News US", "Google News UK", "GDELT", "Guardian API", "NewsAPI"],
 )
 def test_full_text_search_results_are_trusted_on_body_only_mentions(feed):
     assert is_relevant(_article(feed=feed))
 
 
-@pytest.mark.parametrize("feed", ["Bing News", "NewsAPI", ""])
+@pytest.mark.parametrize("feed", ["Bing News", ""])
 def test_other_feeds_are_still_filtered(feed):
     assert not is_relevant(_article(feed=feed))
 

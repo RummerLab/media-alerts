@@ -59,6 +59,10 @@ def fetch_json(
     if not isinstance(payload, dict):
         logger.warning("%s failed: unexpected %s payload", name, type(payload).__name__)
         return None
+    if "error" in payload:
+        # newsapi.ai sends these with HTTP 200. The text is not logged: it could quote the key.
+        logger.warning("%s failed: the response was an error object", name)
+        return None
     return payload
 
 

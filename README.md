@@ -29,8 +29,9 @@ That matches Google Alerts and this digest. Add a second Talkwalker alert for **
 | The Conversation author Atom | [Jodie L. Rummer](https://theconversation.com/profiles/jodie-l-rummer-711270/articles.atom) |
 | [GDELT](https://www.gdeltproject.org/) DOC 2.0 | Free global article search; no API key |
 | Guardian Open Platform | Optional `THE_GUARDIAN_API_KEY` |
-| NewsAPI.org | Optional `NEWS_API_ORG_KEY` (free tier: `/v2/top-headlines`) |
-| newsapi.ai / Google CSE / etc. | Keys in `.env.example`; sources not wired yet |
+| NewsAPI.org | Optional `NEWS_API_ORG_KEY` (`/v2/everything`). The free Developer plan is [for development and testing only](https://newsapi.org/terms), 100 requests a day, articles 24 hours late; a production digest needs a paid plan |
+| [newsapi.ai](https://newsapi.ai/) (Event Registry) | Optional `NEWSAPI_AI_KEY`; full-text search, one token per run, at most the last 30 days. The free 2,000 tokens (not renewed) are [for evaluation only](https://newsapi.ai/terms); ongoing use needs a [paid plan](https://newsapi.ai/plans) |
+| Google CSE / etc. | Keys in `.env.example`; sources not wired yet |
 
 Generic outlet firehoses (whole ABC / SMH feeds) from the old Scholar scraper are **not** included. Those created more noise than Google Alerts. This tool only uses search feeds and APIs already scoped to Jodie/the lab.
 
@@ -40,7 +41,7 @@ Own sites (`rummerlab.com`, `jodierummer.com`, `physioshark.org`) are dropped.
 
 1. Copy `.env.example` to `.env`.
 2. Create a [Gmail App Password](https://myaccount.google.com/apppasswords) for `athletesofthereef@gmail.com` and set `SMTP_PASSWORD`.
-3. Optional: register a free [Guardian Open Platform](https://open-platform.theguardian.com/access/) key and/or [NewsAPI](https://newsapi.org/register) key.
+3. Optional: register a free [Guardian Open Platform](https://open-platform.theguardian.com/access/) key and/or [NewsAPI](https://newsapi.org/register) or [newsapi.ai](https://newsapi.ai/register) key (check the plan limits under Sources).
 4. Run:
 
 ```bash
