@@ -11,7 +11,7 @@ A story run by several outlets appears once, with "Also covered by" links to the
 **Search query**
 
 ```
-"Jodie Rummer" OR RummerLab OR "Rummer Lab" OR Physioshark OR "Athletes of the Reef"
+"Jodie Rummer" OR "Jodie L. Rummer" OR RummerLab OR "Rummer Lab" OR Physioshark OR "Athletes of the Reef"
 ```
 
 **Result type:** start with **News** only.
