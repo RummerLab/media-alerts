@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 import requests
 
+from src import health
 from src.filters import is_relevant
 from src.models import Article
 from src.sources import newsapi_ai
@@ -159,10 +160,12 @@ def test_bad_payloads_return_empty(mock_get, payload):
 
 
 @patch("requests.get")
-def test_error_object_with_http_200_is_logged(mock_get, caplog):
+def test_error_object_with_http_200_counts_as_a_failure(mock_get, monkeypatch, caplog):
+    monkeypatch.setattr(health, "_outcomes", {})
     mock_get.return_value = make_response({"error": f"Unrecognized key {SECRET}"})
 
     assert fetch_newsapi_ai_articles() == []
+    assert health._outcomes == {"NewsAPI.ai": False}
     assert "NewsAPI.ai failed" in caplog.text
     assert SECRET not in caplog.text
 

@@ -42,10 +42,6 @@ def fetch_newsapi_ai_articles() -> list[Article]:
     )
     if payload is None:
         return []
-    if "error" in payload:
-        # Sent with HTTP 200. The text is not logged: it could quote the key.
-        logger.warning("NewsAPI.ai failed: the response was an error object")
-        return []
 
     found = payload.get("articles")
     articles: list[Article] = []

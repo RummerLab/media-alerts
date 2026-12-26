@@ -97,9 +97,6 @@ def main():
         print("Searching. This can take a minute or two.")
         articles = digest.collect_articles()
         problems = [f"{name} failed" for name, ok in health._outcomes.items() if not ok]
-        # Its errors can arrive as a successful response, which health cannot see.
-        if not any(article.feed == FEED for article in articles):
-            problems.append(f"{FEED} returned no stories: check the log above for an error")
         text, base = save(compare(articles), problems, date.today().isoformat(), OUTPUT)
     print(f"\n{text}\nSaved {base}.md and {base}.csv")
 
